@@ -227,9 +227,21 @@ fun FullScreenTimer(
                         textAlign = TextAlign.Center,
                         maxLines = 2
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(18.dp))
                     Text(
-                        "ВРЕМЯ НЕ ЗАДАНО · ОТМЕТЬ ВЫПОЛНЕНИЕ",
+                        formatClockPadded(state.manualElapsedSec),
+                        color = ink,
+                        fontSize = 72.sp,
+                        lineHeight = 76.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-2).sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "ПОД НАГРУЗКОЙ · НАЖМИ «ВЫПОЛНЕНО»",
                         color = ink.copy(alpha = 0.55f),
                         fontSize = 11.sp,
                         lineHeight = 15.sp,

@@ -27,7 +27,9 @@ data class TimerState(
      * Черновик тренировки, из которой запущен план. Нужен после завершения,
      * чтобы предложить сохранить/поделиться/отредактировать результат.
      */
-    val workoutDraftJson: String = ""
+    val workoutDraftJson: String = "",
+    /** Секунды секундомера в подходе без заданного времени. */
+    val manualElapsedSec: Int = 0
 ) {
     val step: TimerStep? get() = plan?.steps?.getOrNull(stepIndex)
 

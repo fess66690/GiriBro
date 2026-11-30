@@ -60,6 +60,9 @@ class TimerService : Service() {
     private var notificationWhen = 0L
     /** Черновик тренировки, переданный при запуске плана. */
     private var workoutDraftJson = ""
+    /** Начало ручного подхода в монотонных часах, чтобы секундомер не зависел от времени системы. */
+    private var manualStartedElapsed = 0L
+    private var manualStepIndex = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -122,19 +125,21 @@ class TimerService : Service() {
         }
         val step = plan.steps[index]
         if (step.manual) {
-            // Подход без времени: стоим на нём, пока пользователь не нажмёт «Выполнено».
-            tickJob?.cancel()
-            tickJob = null
+            // Подход без времени: секундомер идёт, пока пользователь не нажмёт «Выполнено».
             phaseEndElapsed = 0L
             phaseEndWallClock = 0L
+            manualStepIndex = index
+            manualStartedElapsed = SystemClock.elapsedRealtime()
             _state.value = TimerState(
                 phase = step.phase,
                 remainingSec = 0,
                 stepIndex = index,
                 running = true,
                 plan = plan,
-                workoutDraftJson = workoutDraftJson
+                workoutDraftJson = workoutDraftJson,
+                manualElapsedSec = 0
             )
+            startManualTicking()
             updateNotification()
             if (announce) {
                 beep()
@@ -217,6 +222,24 @@ class TimerService : Service() {
         }
     }
 
+    /** Обновляет секундомер ручного подхода, не трогая уведомление каждую секунду. */
+    private fun startManualTicking() {
+        tickJob?.cancel()
+        val watchedStep = manualStepIndex
+        tickJob = scope.launch {
+            while (isActive) {
+                delay(250)
+                val state = _state.value
+                if (!state.running || !state.isManual || state.stepIndex != watchedStep) break
+                val elapsedSec = ((SystemClock.elapsedRealtime() - manualStartedElapsed) / 1000L)
+                    .toInt().coerceAtLeast(0)
+                if (elapsedSec != state.manualElapsedSec) {
+                    _state.value = state.copy(manualElapsedSec = elapsedSec)
+                }
+            }
+        }
+    }
+
     private fun pause() {
         val state = _state.value
         if (!state.running || state.isManual) return
@@ -242,6 +265,15 @@ class TimerService : Service() {
     private fun completeManual() {
         val state = _state.value
         if (!state.isManual) return
+        val workIndex = TimerDraftProgress.workIndex(state.plan, state.stepIndex)
+        val elapsedSec = ((SystemClock.elapsedRealtime() - manualStartedElapsed) / 1000L)
+            .toInt().coerceAtLeast(1)
+        if (workIndex >= 0) {
+            workoutDraftJson = TimerDraftProgress.recordDuration(workoutDraftJson, workIndex, elapsedSec)
+        }
+        // Обновляем и состояние: отсюда AppRoot берёт черновик для итогов тренировки.
+        _state.value = state.copy(workoutDraftJson = workoutDraftJson)
+        manualStepIndex = -1
         vibrate(120)
         advance()
     }

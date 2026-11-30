@@ -228,6 +228,26 @@ class NewWorkoutViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Заменяет один подход. Отдых после подхода не трогаем: он меняется
+     * отдельным степпером, и диалог редактирования его не показывает.
+     */
+    fun updateSet(key: Long, setIndex: Int, entry: SetEntry) {
+        _draft.update { draft ->
+            draft.copy(
+                sections = draft.sections.map { section ->
+                    if (section.key != key) return@map section
+                    val current = section.sets.getOrNull(setIndex) ?: return@map section
+                    section.copy(
+                        sets = section.sets.mapIndexed { index, set ->
+                            if (index == setIndex) entry.copy(restSec = current.restSec) else set
+                        }
+                    )
+                }
+            )
+        }
+    }
+
     fun removeSet(key: Long, index: Int) {
         _draft.update { draft ->
             draft.copy(

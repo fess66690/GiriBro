@@ -124,6 +124,55 @@ class NewWorkoutViewModelTest {
     }
 
     @Test
+    fun `edited set replaces only its own values and keeps rest`() {
+        val vm = NewWorkoutViewModel()
+        vm.load(source)
+        val key = vm.draft.value.sections.single().key
+
+        vm.updateSet(
+            key,
+            0,
+            SetEntry(28, 25, 150, restSec = 5, captureMode = SetCaptureMode.COUNT)
+        )
+
+        val sets = vm.draft.value.sections.single().sets
+        assertEquals(28, sets[0].weightKg)
+        assertEquals(25, sets[0].reps)
+        assertEquals(150, sets[0].durationSec)
+        // Отдых меняется отдельным степпером, поэтому остаётся прежним.
+        assertEquals(60, sets[0].restSec)
+        assertEquals(SetCaptureMode.COUNT, sets[0].captureMode)
+        assertEquals(SetEntry(24, 18, 100, restSec = 90), sets[1])
+    }
+
+    @Test
+    fun `edited set keeps identity of saved workout`() {
+        val vm = NewWorkoutViewModel()
+        vm.load(source)
+        val key = vm.draft.value.sections.single().key
+
+        vm.updateSet(key, 1, SetEntry(20, 12, 0))
+        val result = vm.toWorkout()
+
+        assertEquals(42L, result.id)
+        assertEquals(123L, result.createdAt)
+        assertEquals(source.date, result.date)
+        assertEquals(20, result.sections.single().sets[1].weightKg)
+        assertEquals(0, result.sections.single().sets[1].durationSec)
+    }
+
+    @Test
+    fun `edit with stale index changes nothing`() {
+        val vm = NewWorkoutViewModel()
+        vm.load(source)
+        val key = vm.draft.value.sections.single().key
+
+        vm.updateSet(key, 9, SetEntry(32, 30, 200))
+
+        assertEquals(source.sections.single().sets, vm.toWorkout().sections.single().sets)
+    }
+
+    @Test
     fun `snapshot and restore keep the editing identity`() {
         val vm = NewWorkoutViewModel()
         vm.load(source)

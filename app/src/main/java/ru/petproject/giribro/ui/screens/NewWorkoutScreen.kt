@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -96,6 +97,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+/** null в [setIndex] означает добавление, число — редактирование существующего подхода. */
+private data class SetDialogState(val sectionKey: Long, val setIndex: Int? = null)
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NewWorkoutScreen(
@@ -120,7 +124,7 @@ fun NewWorkoutScreen(
         WorkoutDraftStore(context.applicationContext)
     }
     var showDatePicker by remember { mutableStateOf(false) }
-    var addSetFor by remember { mutableStateOf<Long?>(null) }
+    var setDialog by remember { mutableStateOf<SetDialogState?>(null) }
     var quickInputOpen by rememberSaveable { mutableStateOf(false) }
     var timerOpen by rememberSaveable { mutableStateOf(false) }
     var draftReady by rememberSaveable { mutableStateOf(!restoreDraft) }
@@ -291,7 +295,8 @@ fun NewWorkoutScreen(
                     type = section.type,
                     sets = section.sets,
                     showRestAfterLastSet = section.key != lastWorkSectionKey,
-                    onAddSet = { addSetFor = section.key },
+                    onAddSet = { setDialog = SetDialogState(section.key) },
+                    onEditSet = { index -> setDialog = SetDialogState(section.key, index) },
                     onRemoveSet = { index -> vm.removeSet(section.key, index) },
                     onRestChange = { index, delta -> vm.changeRest(section.key, index, delta) },
                     onCaptureModeChange = { index, mode ->
@@ -483,20 +488,29 @@ fun NewWorkoutScreen(
         )
     }
 
-    addSetFor?.let { key ->
-        val section = draft.sections.firstOrNull { it.key == key }
-        if (section != null) {
+    setDialog?.let { dialog ->
+        val section = draft.sections.firstOrNull { it.key == dialog.sectionKey }
+        val initial = dialog.setIndex?.let { index -> section?.sets?.getOrNull(index) }
+        if (section == null || (dialog.setIndex != null && initial == null)) {
+            LaunchedEffect(dialog) { setDialog = null }
+        } else {
             AddSetDialog(
                 type = section.type,
                 defaultWeight = defaultWeight,
                 previousSet = section.sets.lastOrNull(),
+                initial = initial,
+                confirmLabel = if (dialog.setIndex == null) "Добавить" else "Сохранить",
                 quickValues = quickValues,
                 gppExercises = gppExercises,
                 onRememberGppExercise = onRememberGppExercise,
-                onDismiss = { addSetFor = null },
+                onDismiss = { setDialog = null },
                 onConfirm = { entry ->
-                    vm.addSet(key, entry)
-                    addSetFor = null
+                    if (dialog.setIndex == null) {
+                        vm.addSet(dialog.sectionKey, entry)
+                    } else {
+                        vm.updateSet(dialog.sectionKey, dialog.setIndex, entry)
+                    }
+                    setDialog = null
                 }
             )
         }
@@ -521,6 +535,7 @@ private fun SectionEditor(
     sets: List<SetEntry>,
     showRestAfterLastSet: Boolean,
     onAddSet: () -> Unit,
+    onEditSet: (Int) -> Unit,
     onRemoveSet: (Int) -> Unit,
     onRestChange: (setIndex: Int, delta: Int) -> Unit,
     onCaptureModeChange: (setIndex: Int, SetCaptureMode) -> Unit,
@@ -608,6 +623,17 @@ private fun SectionEditor(
                             style = MaterialTheme.typography.labelLarge,
                             color = accent
                         )
+                        IconButton(
+                            onClick = { onEditSet(index) },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = "Изменить подход",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         IconButton(
                             onClick = { onRemoveSet(index) },
                             modifier = Modifier.size(30.dp)
@@ -909,6 +935,8 @@ private fun AddSetDialog(
     type: SectionType,
     defaultWeight: Int,
     previousSet: SetEntry?,
+    initial: SetEntry? = null,
+    confirmLabel: String = "Добавить",
     quickValues: Map<SectionType, SetQuickValues>,
     gppExercises: List<String>,
     onRememberGppExercise: (String) -> Unit,
@@ -916,20 +944,28 @@ private fun AddSetDialog(
     onConfirm: (SetEntry) -> Unit
 ) {
     val isGpp = type == SectionType.GPP
-    val previousDuration = previousSet?.durationSec ?: 0
-    var exerciseName by remember { mutableStateOf("") }
-    // Новый подход начинается со значений предыдущего, если он есть.
-    var weightText by remember {
-        mutableStateOf((previousSet?.weightKg ?: defaultWeight).toString())
+    // При редактировании поля берём из самого подхода; при добавлении —
+    // из предыдущего, чтобы сохранить привычный ритм ввода.
+    val base = initial ?: previousSet
+    val baseDuration = base?.durationSec ?: 0
+    var exerciseName by remember(initial) {
+        mutableStateOf(initial?.exerciseName.orEmpty())
     }
-    var repsText by remember { mutableStateOf((previousSet?.reps ?: 20).toString()) }
-    var minutesText by remember {
-        mutableStateOf(if (previousDuration > 0) (previousDuration / 60).toString() else "")
+    var weightText by remember(initial, defaultWeight, previousSet) {
+        mutableStateOf((base?.weightKg ?: defaultWeight).toString())
     }
-    var secondsText by remember {
-        mutableStateOf(if (previousDuration > 0) (previousDuration % 60).toString() else "")
+    var repsText by remember(initial, previousSet) {
+        mutableStateOf((base?.reps ?: 20).toString())
     }
-    var captureMode by remember { mutableStateOf(SetCaptureMode.NONE) }
+    var minutesText by remember(initial, previousSet) {
+        mutableStateOf(if (baseDuration > 0) (baseDuration / 60).toString() else "")
+    }
+    var secondsText by remember(initial, previousSet) {
+        mutableStateOf(if (baseDuration > 0) (baseDuration % 60).toString() else "")
+    }
+    var captureMode by remember(initial) {
+        mutableStateOf(initial?.captureMode ?: SetCaptureMode.NONE)
+    }
 
     val weight = weightText.toIntOrNull()
     val reps = repsText.toIntOrNull()
@@ -945,7 +981,9 @@ private fun AddSetDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Подход · ${type.label}") },
+        title = {
+            Text(if (initial == null) "Подход · ${type.label}" else "Изменить подход · ${type.label}")
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -1167,7 +1205,7 @@ private fun AddSetDialog(
                     )
                 },
                 enabled = valid
-            ) { Text("Добавить") }
+            ) { Text(confirmLabel) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Отмена") }
