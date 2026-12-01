@@ -121,7 +121,8 @@ apksigner verify --verbose --print-certs app\build\outputs\apk\release\app-relea
 
 Готовые медиафайлы:
 
-- `docs/rustore/icon-512.png` — иконка 512×512;
+- `docs/rustore/icon-512.png` — иконка 512×512 в том же виде, что и ярлык
+  приложения: фон `#141719`, гиря по центру, без прозрачности;
 - `docs/rustore/screenshots/01-diary.png` — дневник;
 - `docs/rustore/screenshots/02-workout-card.png` — фото-карточка;
 - `docs/rustore/screenshots/03-stats.png` — статистика;
