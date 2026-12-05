@@ -38,6 +38,10 @@ class MediaPipePoseSource(
     @Volatile
     private var pendingHeight = 0
 
+    /** Вызывается для каждого кадра до отправки в MediaPipe (для записи видео). */
+    @Volatile
+    var onBitmapFrame: ((Bitmap) -> Unit)? = null
+
     init {
         val baseOptions = BaseOptions.builder()
             .setModelAssetPath(MODEL_ASSET)
@@ -106,6 +110,7 @@ class MediaPipePoseSource(
             val upright = bitmap.rotate(image.imageInfo.rotationDegrees)
             pendingWidth = upright.width
             pendingHeight = upright.height
+            runCatching { onBitmapFrame?.invoke(upright) }
             val mpImage = BitmapImageBuilder(upright).build()
             landmarker.detectAsync(mpImage, timestamp)
         } catch (error: Throwable) {

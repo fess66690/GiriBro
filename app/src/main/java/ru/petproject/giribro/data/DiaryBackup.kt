@@ -124,7 +124,20 @@ object DiaryBackupJson {
                     .put("weeklyGoal", settings.weeklyGoal)
                     .put("defaultWeight", settings.defaultWeight)
                     .put("statsPeriod", settings.statsPeriod.name)
-                    .put("fixationPreset", settings.fixationPreset.name)
+                    .put("fixationMs", settings.fixationMs)
+                    .put("chestFixationMs", settings.chestFixationMs)
+                    .put("elbowAngleDeg", settings.elbowAngleDeg)
+                    .put("showSkeleton", settings.showSkeleton)
+                    // legacy name kept for older app versions
+                    .put(
+                        "fixationPreset",
+                        when (settings.fixationMs) {
+                            400 -> FixationPreset.TRAINING.name
+                            600 -> FixationPreset.STRICT.name
+                            800 -> FixationPreset.COMPETITION.name
+                            else -> FixationPreset.COMPETITION.name
+                        }
+                    )
                     .put("quickValues", JSONObject().apply {
                         QUICK_TYPES.forEach { type ->
                             put(
@@ -400,7 +413,17 @@ object DiaryBackupJson {
         weeklyGoal = obj.optInt("weeklyGoal", 3).coerceIn(1, 14),
         defaultWeight = obj.optInt("defaultWeight", 24).coerceIn(4, 48),
         statsPeriod = enumOrDefault(obj.optString("statsPeriod"), StatsPeriod.MONTH),
-        fixationPreset = FixationPreset.fromName(obj.optString("fixationPreset")),
+        fixationMs = if (obj.has("fixationMs")) {
+            obj.optInt("fixationMs", FixationPreset.DEFAULT_FIXATION_MS)
+                .coerceIn(FixationPreset.MIN_FIXATION_MS, FixationPreset.MAX_FIXATION_MS)
+        } else {
+            FixationPreset.msFromName(obj.optString("fixationPreset"))
+        },
+        chestFixationMs = obj.optInt("chestFixationMs", FixationPreset.DEFAULT_CHEST_FIXATION_MS)
+            .coerceIn(FixationPreset.MIN_CHEST_FIXATION_MS, FixationPreset.MAX_CHEST_FIXATION_MS),
+        elbowAngleDeg = obj.optInt("elbowAngleDeg", FixationPreset.DEFAULT_ELBOW_ANGLE_DEG)
+            .coerceIn(FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG),
+        showSkeleton = if (obj.has("showSkeleton")) obj.optBoolean("showSkeleton", true) else true,
         quickValues = decodeQuickValues(obj.optJSONObject("quickValues")),
         gppExercises = SetQuickValues.sanitizeNames(
             decodeStringArray(obj.optJSONArray("gppExercises"))

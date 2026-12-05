@@ -54,7 +54,10 @@ class DiaryBackupTest {
         weeklyGoal = 5,
         defaultWeight = 32,
         statsPeriod = StatsPeriod.YEAR,
-        fixationPreset = FixationPreset.STRICT,
+        fixationMs = 600,
+        chestFixationMs = 120,
+        elbowAngleDeg = 145,
+        showSkeleton = false,
         quickValues = SetQuickValues.defaults + mapOf(
             SectionType.SNATCH to SetQuickValues(
                 weights = listOf(18, 22),
@@ -287,17 +290,39 @@ class DiaryBackupTest {
         assertEquals(14, restored?.weeklyGoal)
         assertEquals(4, restored?.defaultWeight)
         assertEquals(StatsPeriod.MONTH, restored?.statsPeriod)
-        assertEquals(FixationPreset.COMPETITION, restored?.fixationPreset)
+        assertEquals(FixationPreset.DEFAULT_FIXATION_MS, restored?.fixationMs)
+        assertEquals(FixationPreset.DEFAULT_CHEST_FIXATION_MS, restored?.chestFixationMs)
+        assertEquals(FixationPreset.DEFAULT_ELBOW_ANGLE_DEG, restored?.elbowAngleDeg)
+        assertEquals(true, restored?.showSkeleton)
     }
 
     @Test
-    fun `old backup without fixation preset falls back to competition`() {
+    fun `old backup without fixation preset falls back to default`() {
         val root = JSONObject(DiaryBackupJson.encode(emptyList(), settings))
         root.getJSONObject("settings").remove("fixationPreset")
+        root.getJSONObject("settings").remove("fixationMs")
+        root.getJSONObject("settings").remove("chestFixationMs")
+        root.getJSONObject("settings").remove("elbowAngleDeg")
+        root.getJSONObject("settings").remove("showSkeleton")
 
         val restored = DiaryBackupJson.decode(root.toString()).settings
 
-        assertEquals(FixationPreset.COMPETITION, restored?.fixationPreset)
+        assertEquals(FixationPreset.DEFAULT_FIXATION_MS, restored?.fixationMs)
+        assertEquals(FixationPreset.DEFAULT_CHEST_FIXATION_MS, restored?.chestFixationMs)
+        assertEquals(FixationPreset.DEFAULT_ELBOW_ANGLE_DEG, restored?.elbowAngleDeg)
+        assertEquals(true, restored?.showSkeleton)
+    }
+
+    @Test
+    fun `legacy fixation preset name is migrated to ms`() {
+        val root = JSONObject(DiaryBackupJson.encode(emptyList(), settings))
+        val s = root.getJSONObject("settings")
+        s.remove("fixationMs")
+        s.put("fixationPreset", "STRICT")
+
+        val restored = DiaryBackupJson.decode(root.toString()).settings
+
+        assertEquals(600, restored?.fixationMs)
     }
 
     @Test

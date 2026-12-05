@@ -7,10 +7,10 @@ import org.junit.Test
 
 class RepCounterTest {
 
-    private val competition = FixationPreset.COMPETITION
-    private val jerk = ExerciseProfile.of(RepExercise.JERK, competition)
-    private val longCycle = ExerciseProfile.of(RepExercise.LONG_CYCLE, competition)
-    private val snatch = ExerciseProfile.of(RepExercise.SNATCH, competition)
+    // По умолчанию 250 мс — как в настройках приложения.
+    private val jerk = ExerciseProfile.of(RepExercise.JERK)
+    private val longCycle = ExerciseProfile.of(RepExercise.LONG_CYCLE)
+    private val snatch = ExerciseProfile.of(RepExercise.SNATCH)
 
     @Test
     fun `jerk counts three fixations`() {
@@ -43,8 +43,8 @@ class RepCounterTest {
 
     @Test
     fun `short fixation is reported but not counted`() {
-        // У рывка полный порог (0,8 с), поэтому удержание 0,4 с — короткое.
-        val counter = RepCounter(snatch)
+        // При пороге 800 мс удержание 400 мс — короткая фиксация.
+        val counter = RepCounter(ExerciseProfile.of(RepExercise.SNATCH, fixationMs = 800))
         var now = 1_000L
 
         now = feed(counter, now, durationMs = 400, leftUp = true, rightUp = false)

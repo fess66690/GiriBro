@@ -301,7 +301,6 @@ fun AppRoot(
                     CameraRepScreen(
                         onBack = { navController.popBackStack() },
                         initialExercise = exercise,
-                        initialPreset = settings.fixationPreset,
                         initialCaptureMode = mode,
                         initialDurationSec = entry.arguments?.getInt("duration") ?: 0
                     )

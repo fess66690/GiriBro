@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -348,24 +349,66 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("Порог фиксации", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    FixationPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = settings.fixationPreset == preset,
-                            onClick = { vm.setFixationPreset(preset) },
-                            label = { Text("${preset.label} · ${preset.seconds} с") }
-                        )
-                    }
-                }
+                Text("Порог фиксации: ${settings.fixationMs} мс", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = settings.fixationMs.toFloat(),
+                    onValueChange = { vm.setFixationMs(it.toInt()) },
+                    valueRange = FixationPreset.MIN_FIXATION_MS.toFloat()..FixationPreset.MAX_FIXATION_MS.toFloat()
+                )
                 Text(
-                    settings.fixationPreset.hint,
+                    "По умолчанию 250 мс. Больше — строже к фиксации.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (settings.fixationMs != FixationPreset.DEFAULT_FIXATION_MS) {
+                    Text(
+                        "700–800 мс — примерно как у судьи.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text("Фиксация на груди: ${settings.chestFixationMs} мс", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = settings.chestFixationMs.toFloat(),
+                    onValueChange = { vm.setChestFixationMs(it.toInt()) },
+                    valueRange = FixationPreset.MIN_CHEST_FIXATION_MS.toFloat()..FixationPreset.MAX_CHEST_FIXATION_MS.toFloat()
+                )
+                Text(
+                    "Для длинного цикла: сколько держать гири в стойке перед следующим подъёмом. По умолчанию 100 мс.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(10.dp))
+                Text("Угол в локте при фиксации: ${settings.elbowAngleDeg}°", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = settings.elbowAngleDeg.toFloat(),
+                    onValueChange = { vm.setElbowAngleDeg(it.toInt()) },
+                    valueRange = FixationPreset.MIN_ELBOW_ANGLE_DEG.toFloat()..FixationPreset.MAX_ELBOW_ANGLE_DEG.toFloat()
+                )
+                Text(
+                    "180° — рука полностью прямая. По умолчанию 138°.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Показывать скелет", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Линии позы поверх видео во время счёта.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.showSkeleton,
+                        onCheckedChange = { vm.setShowSkeleton(it) }
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = {

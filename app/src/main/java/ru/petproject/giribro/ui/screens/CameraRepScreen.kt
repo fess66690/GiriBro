@@ -15,11 +15,7 @@ import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.video.FileDescriptorOutputOptions
-import androidx.camera.video.Recorder
-import androidx.camera.video.Recording
-import androidx.camera.video.VideoCapture
-import androidx.camera.video.VideoRecordEvent
+import ru.petproject.giribro.vision.HudVideoRecorder
 import androidx.camera.view.PreviewView
 import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.Canvas
@@ -56,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,7 +111,6 @@ private const val TAG = "GiriBroCAM"
 fun CameraRepScreen(
     onBack: () -> Unit,
     initialExercise: RepExercise? = null,
-    initialPreset: FixationPreset? = null,
     initialCaptureMode: SetCaptureMode = SetCaptureMode.NONE,
     initialDurationSec: Int = 0
 ) {
@@ -133,15 +129,14 @@ fun CameraRepScreen(
         )
     }
     var isRecording by remember { mutableStateOf(false) }
-    var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var activeRecording by remember { mutableStateOf<HudVideoRecorder?>(null) }
     var videoStatus by remember { mutableStateOf<String?>(null) }
     var cameraReady by remember { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
-    val recorder = remember { Recorder.Builder().build() }
-    val videoCapture = remember { VideoCapture.withOutput(recorder) }
     val currentRecording = rememberUpdatedState(activeRecording)
+    val currentState = rememberUpdatedState(state)
 
-    val folderPicker = rememberLauncherForActivityResult(
+        val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -153,7 +148,7 @@ fun CameraRepScreen(
             videoFolderUri = uri
             videoStatus = "Папка для видео выбрана"
         }.onFailure { error ->
-            AppLog.e(TAG, "Не удалось сохранить доступ к папке видео", error)
+            AppLog.e(TAG, "Не удалось сохранить папку для видео", error)
             videoStatus = "Не удалось выбрать папку: ${error.message.orEmpty()}"
         }
     }
@@ -183,61 +178,75 @@ fun CameraRepScreen(
             return
         }
         try {
-            val options = FileDescriptorOutputOptions.Builder(descriptor).build()
-            activeRecording = recorder.prepareRecording(context, options)
-                .start(ContextCompat.getMainExecutor(context)) { event ->
-                    when (event) {
-                        is VideoRecordEvent.Start -> {
-                            isRecording = true
-                            videoStatus = null
-                        }
-                        is VideoRecordEvent.Finalize -> {
-                            isRecording = false
-                            activeRecording = null
-                            runCatching { descriptor.close() }
-                            videoStatus = if (event.hasError()) {
-                                AppLog.e(
-                                    TAG,
-                                    "Ошибка записи видео, код ${event.error}",
-                                    event.cause
-                                )
-                                "Не удалось сохранить видео (код ${event.error})"
-                            } else {
-                                "Видео сохранено: $fileName"
-                            }
-                        }
-                    }
-                }
+            val recorder = HudVideoRecorder(descriptor)
+            activeRecording = recorder
+            isRecording = true
+            videoStatus = null
+            vm.setFrameRecorder { bitmap ->
+                val s = currentState.value
+                val hud = HudVideoRecorder.HudState(
+                    total = s.total,
+                    elapsedSec = s.elapsedSec,
+                    rpm = s.rpm,
+                    status = hudStatusLabel(s),
+                    statusColor = hudStatusColor(s),
+                    fixationProgress = s.fixationProgress,
+                    showFixation = s.fixationProgress > 0f
+                )
+                currentRecording.value?.writeFrame(bitmap, hud)
+            }
         } catch (error: Throwable) {
             runCatching { descriptor.close() }
+            vm.setFrameRecorder(null)
+            activeRecording = null
+            isRecording = false
             AppLog.e(TAG, "Не удалось начать запись видео", error)
             videoStatus = "Не удалось начать запись: ${error.message.orEmpty()}"
         }
     }
 
     fun stopVideoRecording() {
-        activeRecording?.stop()
+        val recording = activeRecording ?: return
+        activeRecording = null
+        vm.setFrameRecorder(null)
+        isRecording = false
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        Thread({
+            runCatching { recording.stop() }
+            val err = recording.lastError
+            mainExecutor.execute {
+                videoStatus = if (err != null) "Ошибка записи видео: $err" else "Видео сохранено"
+            }
+        }, "giribro-rec-stop").start()
     }
 
     LaunchedEffect(cameraReady, state.running, state.captureMode) {
         if (!cameraReady) return@LaunchedEffect
         if (state.captureMode == SetCaptureMode.RECORD && state.running) {
             startVideoRecording()
-        } else if (!state.running && activeRecording != null) {
+        } else if (state.captureMode == SetCaptureMode.RECORD && !state.running && activeRecording != null) {
+            stopVideoRecording()
+        } else if (state.captureMode != SetCaptureMode.RECORD && activeRecording != null) {
             stopVideoRecording()
         }
     }
 
     DisposableEffect(Unit) {
-        onDispose { currentRecording.value?.stop() }
+        onDispose {
+            vm.setFrameRecorder(null)
+            currentRecording.value?.let { rec ->
+                Thread({ runCatching { rec.stop() } }, "giribro-rec-dispose").start()
+            }
+        }
     }
 
     LaunchedEffect(initialExercise) {
         if (initialExercise != null) vm.setExercise(initialExercise)
     }
 
-    LaunchedEffect(initialPreset) {
-        if (initialPreset != null) vm.setPreset(initialPreset)
+    LaunchedEffect(Unit) {
+        val s = settingsRepository.state.value
+        vm.applyCounterSettings(s.fixationMs, s.chestFixationMs, s.elbowAngleDeg, s.showSkeleton)
     }
 
     LaunchedEffect(initialCaptureMode, initialDurationSec) {
@@ -292,7 +301,6 @@ fun CameraRepScreen(
             showRationale = showRationale,
             onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
             onCameraReady = { cameraReady = it },
-            videoCapture = videoCapture,
             onBack = { if (initialCaptureMode != SetCaptureMode.NONE) onBack() else vm.stop() }
         )
         return
@@ -335,7 +343,6 @@ fun CameraRepScreen(
                 showRationale = showRationale,
                 onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                 onCameraReady = { cameraReady = it },
-                videoCapture = videoCapture,
                 vm = vm
             )
         }
@@ -815,22 +822,39 @@ private fun AdvancedCounterCard(
             }
             if (expanded) {
                 Spacer(Modifier.height(8.dp))
-                Text("Порог фиксации", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FixationPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = state.preset == preset,
-                            onClick = { vm.setPreset(preset) },
-                            label = {
-                                Text(
-                                    "${preset.label} · " +
-                                        "${preset.seconds.toString().replace('.', ',')} с"
-                                )
-                            }
-                        )
-                    }
+                Text("Порог фиксации: ${state.fixationMs} мс", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = state.fixationMs.toFloat(),
+                    onValueChange = {
+                        vm.applyCounterSettings(it.toInt(), state.chestFixationMs, state.elbowAngleDeg, state.showSkeleton)
+                    },
+                    valueRange = FixationPreset.MIN_FIXATION_MS.toFloat()..FixationPreset.MAX_FIXATION_MS.toFloat()
+                )
+                if (state.fixationMs in FixationPreset.JUDGE_HINT_MS_MIN..FixationPreset.JUDGE_HINT_MS_MAX) {
+                    Text(
+                        "700–800 мс — примерно как у судьи",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Spacer(Modifier.height(4.dp))
+                Text("Фиксация на груди: ${state.chestFixationMs} мс", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = state.chestFixationMs.toFloat(),
+                    onValueChange = {
+                        vm.applyCounterSettings(state.fixationMs, it.toInt(), state.elbowAngleDeg, state.showSkeleton)
+                    },
+                    valueRange = FixationPreset.MIN_CHEST_FIXATION_MS.toFloat()..FixationPreset.MAX_CHEST_FIXATION_MS.toFloat()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("Угол в локте: ${state.elbowAngleDeg}°", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = state.elbowAngleDeg.toFloat(),
+                    onValueChange = {
+                        vm.applyCounterSettings(state.fixationMs, state.chestFixationMs, it.toInt(), state.showSkeleton)
+                    },
+                    valueRange = FixationPreset.MIN_ELBOW_ANGLE_DEG.toFloat()..FixationPreset.MAX_ELBOW_ANGLE_DEG.toFloat()
+                )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -888,7 +912,6 @@ private fun CameraCard(
     showRationale: Boolean,
     onRequestPermission: () -> Unit,
     onCameraReady: (Boolean) -> Unit,
-    videoCapture: VideoCapture<Recorder>,
     vm: CameraRepViewModel,
     fullScreen: Boolean = false,
     showFixationBar: Boolean = true
@@ -940,15 +963,12 @@ private fun CameraCard(
                     )
                     .build()
                     .also { it.setAnalyzer(analysisExecutor, analyzer) }
-                val useCases = mutableListOf<UseCase>(preview, analysis)
-                if (state.captureMode == SetCaptureMode.RECORD) {
-                    useCases += videoCapture
-                }
                 provider.unbindAll()
                 provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
-                    *useCases.toTypedArray()
+                    preview,
+                    analysis
                 )
                 cameraError = null
                 onCameraReady(true)
@@ -1005,18 +1025,20 @@ private fun CameraCard(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize()
             )
-            PoseOverlay(
-                frame = state.frame,
-                mirrored = true,
-                boneColor = boneColor,
-                jointColor = borderColor,
-                wristColor = wristColor,
-                lineWidth = lineWidth,
-                jointRadius = jointRadius,
-                wristRadius = wristRadius,
-                activeSides = state.activeSides,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (state.showSkeleton) {
+                PoseOverlay(
+                    frame = state.frame,
+                    mirrored = true,
+                    boneColor = boneColor,
+                    jointColor = borderColor,
+                    wristColor = wristColor,
+                    lineWidth = lineWidth,
+                    jointRadius = jointRadius,
+                    wristRadius = wristRadius,
+                    activeSides = state.activeSides,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             CounterBadge(
                 state = state,
@@ -1059,6 +1081,20 @@ private fun CameraCard(
  * Полноэкранный режим подхода из таймера: видео на весь экран, счёт и время
  * этапа — в нижнем оверлее поверх картинки.
  */
+private fun hudStatusLabel(s: CameraRepUiState): String = when {
+    s.error != null -> "Ошибка"
+    !s.tracking -> "Нет позы"
+    s.running -> "Счёт"
+    else -> "Пауза"
+}
+
+private fun hudStatusColor(s: CameraRepUiState): Int = when {
+    s.error != null -> android.graphics.Color.rgb(255, 107, 107)
+    !s.tracking -> android.graphics.Color.rgb(255, 196, 107)
+    s.running -> android.graphics.Color.rgb(201, 242, 74)
+    else -> android.graphics.Color.rgb(156, 204, 101)
+}
+
 @Composable
 private fun FullScreenCameraRep(
     state: CameraRepUiState,
@@ -1067,7 +1103,6 @@ private fun FullScreenCameraRep(
     showRationale: Boolean,
     onRequestPermission: () -> Unit,
     onCameraReady: (Boolean) -> Unit,
-    videoCapture: VideoCapture<Recorder>,
     onBack: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1077,7 +1112,6 @@ private fun FullScreenCameraRep(
             showRationale = showRationale,
             onRequestPermission = onRequestPermission,
             onCameraReady = onCameraReady,
-            videoCapture = videoCapture,
             vm = vm,
             fullScreen = true,
             showFixationBar = false

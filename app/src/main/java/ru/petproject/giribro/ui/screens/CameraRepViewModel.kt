@@ -31,7 +31,10 @@ import kotlin.math.roundToInt
 
 data class CameraRepUiState(
     val exercise: RepExercise = RepExercise.JERK,
-    val preset: FixationPreset = FixationPreset.COMPETITION,
+    val fixationMs: Int = FixationPreset.DEFAULT_FIXATION_MS,
+    val chestFixationMs: Int = FixationPreset.DEFAULT_CHEST_FIXATION_MS,
+    val elbowAngleDeg: Int = FixationPreset.DEFAULT_ELBOW_ANGLE_DEG,
+    val showSkeleton: Boolean = true,
 
     /** Цель подхода, выбранная перед стартом. */
     val goal: CounterGoal = CounterGoal.TIME,
@@ -60,8 +63,8 @@ data class CameraRepUiState(
     val tracking: Boolean = false,
     val activeSides: Set<Side> = emptySet(),
     val elapsedMs: Long = 0L,
-    /** Фактическое время подтверждения замка (в ДЦ короче выбранного порога). */
-    val fixationSec: Float = FixationPreset.COMPETITION.seconds,
+    /** Время подтверждения замка, секунды (из настройки). */
+    val fixationSec: Float = FixationPreset.DEFAULT_FIXATION_MS / 1000f,
     val lastFixationSec: Float = 0f,
     val lastRepConfident: Boolean = true,
     /** Значение в оверлее: секунды или оставшиеся повторы. */
@@ -110,12 +113,14 @@ data class CameraRepUiState(
 class CameraRepViewModel(application: Application) : AndroidViewModel(application) {
 
     private var counter = RepCounter(
-        ExerciseProfile.of(RepExercise.JERK, FixationPreset.COMPETITION)
+        ExerciseProfile.of(RepExercise.JERK)
     )
     private val _state = MutableStateFlow(CameraRepUiState())
     val state: StateFlow<CameraRepUiState> = _state.asStateFlow()
 
     private var poseSource: MediaPipePoseSource? = null
+    @Volatile
+    private var frameRecorder: ((android.graphics.Bitmap) -> Unit)? = null
     private var ticker: Job? = null
     private var startedAt = 0L
     private var lastEvent: RepEvent? = null
@@ -124,13 +129,21 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
     private var tone: ToneGenerator? = null
 
     init {
-        // Вес и порог фиксации берём из настроек приложения как значения по умолчанию.
+        // Вес и настройки счётчика берём из приложения как значения по умолчанию.
         val settings = runCatching { (getApplication() as GiriBroApp).settings.state.value }
             .getOrNull()
-        val preset = settings?.fixationPreset ?: FixationPreset.COMPETITION
-        counter = RepCounter(ExerciseProfile.of(RepExercise.JERK, preset))
+        val fixationMs = settings?.fixationMs ?: FixationPreset.DEFAULT_FIXATION_MS
+        val chestFixationMs = settings?.chestFixationMs ?: FixationPreset.DEFAULT_CHEST_FIXATION_MS
+        val elbowAngleDeg = settings?.elbowAngleDeg ?: FixationPreset.DEFAULT_ELBOW_ANGLE_DEG
+        val showSkeleton = settings?.showSkeleton ?: true
+        counter = RepCounter(
+            ExerciseProfile.of(RepExercise.JERK, fixationMs, chestFixationMs, elbowAngleDeg)
+        )
         _state.value = CameraRepUiState(
-            preset = preset,
+            fixationMs = fixationMs,
+            chestFixationMs = chestFixationMs,
+            elbowAngleDeg = elbowAngleDeg,
+            showSkeleton = showSkeleton,
             fixationSec = counter.profile.effectiveFixationSec,
             weightKg = settings?.defaultWeight ?: CameraRepUiState.DEFAULT_WEIGHT_KG
         )
@@ -143,10 +156,18 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
                 context = getApplication(),
                 onFrame = ::onPoseFrame,
                 onError = ::onPoseError
-            ).also { poseSource = it }
+            ).also {
+                it.onBitmapFrame = frameRecorder
+                poseSource = it
+            }
         }.onFailure { error ->
             reportError("Не удалось создать распознаватель позы", error)
         }.getOrNull()
+    }
+
+    fun setFrameRecorder(callback: ((android.graphics.Bitmap) -> Unit)?) {
+        frameRecorder = callback
+        poseSource?.onBitmapFrame = callback
     }
 
     // --- Настройки подхода: все применяются кнопкой «Старт». ---
@@ -188,17 +209,35 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setExercise(exercise: RepExercise) {
         if (_state.value.exercise == exercise) return
-        counter = RepCounter(ExerciseProfile.of(exercise, _state.value.preset))
+        val s = _state.value
+        counter = RepCounter(
+            ExerciseProfile.of(exercise, s.fixationMs, s.chestFixationMs, s.elbowAngleDeg)
+        )
         reconfigure {
             it.copy(exercise = exercise, fixationSec = counter.profile.effectiveFixationSec)
         }
     }
 
-    fun setPreset(preset: FixationPreset) {
-        if (_state.value.preset == preset) return
-        counter = RepCounter(ExerciseProfile.of(_state.value.exercise, preset))
+    fun applyCounterSettings(
+        fixationMs: Int,
+        chestFixationMs: Int,
+        elbowAngleDeg: Int,
+        showSkeleton: Boolean
+    ) {
+        val f = fixationMs.coerceIn(FixationPreset.MIN_FIXATION_MS, FixationPreset.MAX_FIXATION_MS)
+        val c = chestFixationMs.coerceIn(FixationPreset.MIN_CHEST_FIXATION_MS, FixationPreset.MAX_CHEST_FIXATION_MS)
+        val e = elbowAngleDeg.coerceIn(FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG)
+        val s = _state.value
+        if (s.fixationMs == f && s.chestFixationMs == c && s.elbowAngleDeg == e && s.showSkeleton == showSkeleton) return
+        counter = RepCounter(ExerciseProfile.of(s.exercise, f, c, e))
         reconfigure {
-            it.copy(preset = preset, fixationSec = counter.profile.effectiveFixationSec)
+            it.copy(
+                fixationMs = f,
+                chestFixationMs = c,
+                elbowAngleDeg = e,
+                showSkeleton = showSkeleton,
+                fixationSec = counter.profile.effectiveFixationSec
+            )
         }
     }
 

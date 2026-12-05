@@ -57,6 +57,10 @@ class RepCounter(profile: ExerciseProfile) {
         var lastTopAt = 0L
         var armed = true
         var lastRepAt = 0L
+        /** Время входа в зону груди/стойки (для длинного цикла). */
+        var rackSince = 0L
+        /** Было ли подтверждено удержание на груди в текущем опускании. */
+        var rackConfirmed = false
     }
 
     var profile: ExerciseProfile = profile
@@ -143,6 +147,7 @@ class RepCounter(profile: ExerciseProfile) {
                 true
             }
             val confident = bothVisible
+            val inRack = listOfNotNull(leftEval, rightEval).all { it.rack }
             updateState(
                 state = shared,
                 top = top,
@@ -150,7 +155,8 @@ class RepCounter(profile: ExerciseProfile) {
                 side = Side.BOTH,
                 confident = confident,
                 events = events,
-                canRearm = canRearm
+                canRearm = canRearm,
+                inRack = inRack
             )
             progress = stateProgress(shared, now)
             if (top || shared.inTop) activeSides.add(Side.BOTH)
@@ -260,7 +266,8 @@ class RepCounter(profile: ExerciseProfile) {
                 confident = isPrimary,
                 events = events,
                 canRearm = isPrimary || evaluation.hang,
-                emitShort = isPrimary
+                emitShort = isPrimary,
+                inRack = evaluation.rack
             )
             if (isPrimary) {
                 onProgress(stateProgress(state, now))
@@ -357,17 +364,25 @@ class RepCounter(profile: ExerciseProfile) {
         confident: Boolean,
         events: MutableList<RepEvent>,
         canRearm: Boolean = true,
-        emitShort: Boolean = true
+        emitShort: Boolean = true,
+        inRack: Boolean = false
     ) {
         if (top) {
             if (!state.inTop) {
                 // После паузы рука снова может набирать фиксацию.
-                if (!state.armed && now - state.lastTopAt >= profile.releaseMs && canRearm) {
+                if (!state.armed &&
+                    now - state.lastTopAt >= profile.releaseMs &&
+                    canRearm &&
+                    chestReady(state)
+                ) {
                     state.armed = true
+                    state.rackConfirmed = false
+                    state.rackSince = 0L
                 }
                 state.inTop = true
                 state.topSince = now
             }
+            state.rackSince = 0L
             state.lastTopAt = now
             val heldMs = now - state.topSince
             val sinceRep = now - state.lastRepAt
@@ -376,6 +391,8 @@ class RepCounter(profile: ExerciseProfile) {
                 sinceRep >= profile.minRepIntervalMs
             ) {
                 state.armed = false
+                state.rackConfirmed = false
+                state.rackSince = 0L
                 state.lastRepAt = now
                 val heldSec = heldMs / 1000f
                 lastFixationSec = heldSec
@@ -406,6 +423,16 @@ class RepCounter(profile: ExerciseProfile) {
                 )
             }
         } else {
+            // Фиксация на груди/в стойке: учитываем только пока рука не в замке.
+            if (inRack) {
+                if (state.rackSince == 0L) state.rackSince = now
+                if (now - state.rackSince >= profile.chestFixationMs) {
+                    state.rackConfirmed = true
+                }
+            } else {
+                state.rackSince = 0L
+            }
+
             if (state.inTop && now - state.lastTopAt >= profile.topGraceMs) {
                 val heldMs = state.lastTopAt - state.topSince
                 if (emitShort && state.armed && heldMs >= MIN_SHORT_FIXATION_MS) {
@@ -419,11 +446,24 @@ class RepCounter(profile: ExerciseProfile) {
                 state.topSince = 0L
             }
             if (!state.inTop && !state.armed && canRearm &&
-                now - state.lastTopAt >= profile.releaseMs
+                now - state.lastTopAt >= profile.releaseMs &&
+                chestReady(state)
             ) {
                 state.armed = true
+                state.rackConfirmed = false
+                state.rackSince = 0L
             }
         }
+    }
+
+    /**
+     * Для полного цикла нужен подтверждённый момент на груди/в стойке.
+     * Для остальных упражнений настройка не блокирует счёт.
+     */
+    private fun chestReady(state: SideState): Boolean {
+        if (profile.technique != RepTechnique.FULL_CYCLE) return true
+        if (profile.chestFixationMs <= 0L) return true
+        return state.rackConfirmed
     }
 
     private fun stateProgress(state: SideState, now: Long): Float {
@@ -455,6 +495,7 @@ class RepCounter(profile: ExerciseProfile) {
     private data class SideEvaluation(
         val top: Boolean,
         val hang: Boolean,
+        val rack: Boolean,
         val elbowDeg: Float,
         val riseRatio: Float
     )
@@ -516,10 +557,13 @@ class RepCounter(profile: ExerciseProfile) {
         // Вис: кисть заметно ниже плеча. Используется для ДЦ и для разблокировки
         // второй руки в рывке.
         val hang = wrist.y >= shoulder.y + HANG_MARGIN
+        // Стойка/грудь: кисть около уровня плеча (не замок и не вис).
+        val rack = !wristHighEnough && !hang
 
         return SideEvaluation(
             top = wristHighEnough && elbowStraight && torsoOk,
             hang = hang,
+            rack = rack,
             elbowDeg = elbowDeg,
             riseRatio = riseRatio
         )
@@ -538,6 +582,8 @@ class RepCounter(profile: ExerciseProfile) {
         lastTopAt = 0L
         armed = true
         lastRepAt = 0L
+        rackSince = 0L
+        rackConfirmed = false
     }
 
     companion object {

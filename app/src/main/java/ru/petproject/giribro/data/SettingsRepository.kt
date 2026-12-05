@@ -31,7 +31,14 @@ data class Settings(
     val weeklyGoal: Int = 3,
     val defaultWeight: Int = 24,
     val statsPeriod: StatsPeriod = StatsPeriod.MONTH,
-    val fixationPreset: FixationPreset = FixationPreset.COMPETITION,
+    /** Порог фиксации вверху, мс. */
+    val fixationMs: Int = FixationPreset.DEFAULT_FIXATION_MS,
+    /** Фиксация на груди/в стойке, мс (для длинного цикла). */
+    val chestFixationMs: Int = FixationPreset.DEFAULT_CHEST_FIXATION_MS,
+    /** Угол в локте для фиксации, градусы. */
+    val elbowAngleDeg: Int = FixationPreset.DEFAULT_ELBOW_ANGLE_DEG,
+    /** Показывать скелет поверх видео. */
+    val showSkeleton: Boolean = true,
     /** Быстрые значения веса/повторов/времени для каждого гиревого упражнения. */
     val quickValues: Map<SectionType, SetQuickValues> = SetQuickValues.defaults,
     /** Названия упражнений ОФП, которые вводил пользователь. */
@@ -75,9 +82,12 @@ class SettingsRepository(context: Context) {
         statsPeriod = runCatching {
             StatsPeriod.valueOf(prefs.getString(KEY_STATS_PERIOD, StatsPeriod.MONTH.name)!!)
         }.getOrDefault(StatsPeriod.MONTH),
-        fixationPreset = FixationPreset.fromName(
-            runCatching { prefs.getString(KEY_FIXATION_PRESET, null) }.getOrNull()
-        ),
+        fixationMs = loadFixationMs(),
+        chestFixationMs = readInt(KEY_CHEST_FIXATION_MS, FixationPreset.DEFAULT_CHEST_FIXATION_MS)
+            .coerceIn(FixationPreset.MIN_CHEST_FIXATION_MS, FixationPreset.MAX_CHEST_FIXATION_MS),
+        elbowAngleDeg = readInt(KEY_ELBOW_ANGLE_DEG, FixationPreset.DEFAULT_ELBOW_ANGLE_DEG)
+            .coerceIn(FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG),
+        showSkeleton = runCatching { prefs.getBoolean(KEY_SHOW_SKELETON, true) }.getOrDefault(true),
         quickValues = QUICK_EXERCISES.associateWith { type ->
             loadQuickValues(type)
         },
@@ -87,6 +97,17 @@ class SettingsRepository(context: Context) {
             }.getOrDefault(emptySet()).toList()
         )
     )
+
+    private fun loadFixationMs(): Int {
+        val storedMs = runCatching {
+            if (prefs.contains(KEY_FIXATION_MS)) prefs.getInt(KEY_FIXATION_MS, Int.MIN_VALUE) else Int.MIN_VALUE
+        }.getOrDefault(Int.MIN_VALUE)
+        if (storedMs != Int.MIN_VALUE) {
+            return storedMs.coerceIn(FixationPreset.MIN_FIXATION_MS, FixationPreset.MAX_FIXATION_MS)
+        }
+        val presetName = runCatching { prefs.getString(KEY_FIXATION_PRESET, null) }.getOrNull()
+        return FixationPreset.msFromName(presetName)
+    }
 
     private fun loadQuickValues(type: SectionType): SetQuickValues {
         val fallback = SetQuickValues.forType(type)
@@ -179,9 +200,27 @@ class SettingsRepository(context: Context) {
         _state.value = _state.value.copy(statsPeriod = period)
     }
 
-    fun setFixationPreset(preset: FixationPreset) {
-        prefs.edit().putString(KEY_FIXATION_PRESET, preset.name).apply()
-        _state.value = _state.value.copy(fixationPreset = preset)
+    fun setFixationMs(value: Int) {
+        val ms = value.coerceIn(FixationPreset.MIN_FIXATION_MS, FixationPreset.MAX_FIXATION_MS)
+        prefs.edit().putInt(KEY_FIXATION_MS, ms).apply()
+        _state.value = _state.value.copy(fixationMs = ms)
+    }
+
+    fun setChestFixationMs(value: Int) {
+        val ms = value.coerceIn(FixationPreset.MIN_CHEST_FIXATION_MS, FixationPreset.MAX_CHEST_FIXATION_MS)
+        prefs.edit().putInt(KEY_CHEST_FIXATION_MS, ms).apply()
+        _state.value = _state.value.copy(chestFixationMs = ms)
+    }
+
+    fun setElbowAngleDeg(value: Int) {
+        val deg = value.coerceIn(FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG)
+        prefs.edit().putInt(KEY_ELBOW_ANGLE_DEG, deg).apply()
+        _state.value = _state.value.copy(elbowAngleDeg = deg)
+    }
+
+    fun setShowSkeleton(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_SKELETON, value).apply()
+        _state.value = _state.value.copy(showSkeleton = value)
     }
 
     fun setAthleteGender(gender: NormGender) {
@@ -232,6 +271,15 @@ class SettingsRepository(context: Context) {
         val value = settings.copy(
             weeklyGoal = settings.weeklyGoal.coerceIn(1, 14),
             defaultWeight = settings.defaultWeight.coerceIn(4, 48),
+            fixationMs = settings.fixationMs.coerceIn(
+                FixationPreset.MIN_FIXATION_MS, FixationPreset.MAX_FIXATION_MS
+            ),
+            chestFixationMs = settings.chestFixationMs.coerceIn(
+                FixationPreset.MIN_CHEST_FIXATION_MS, FixationPreset.MAX_CHEST_FIXATION_MS
+            ),
+            elbowAngleDeg = settings.elbowAngleDeg.coerceIn(
+                FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG
+            ),
             quickValues = QUICK_EXERCISES.associateWith { type ->
                 SetQuickValues.sanitize(
                     settings.quickValues[type] ?: SetQuickValues.forType(type)
@@ -244,7 +292,10 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_WEEKLY_GOAL, value.weeklyGoal)
             .putInt(KEY_DEFAULT_WEIGHT, value.defaultWeight)
             .putString(KEY_STATS_PERIOD, value.statsPeriod.name)
-            .putString(KEY_FIXATION_PRESET, value.fixationPreset.name)
+            .putInt(KEY_FIXATION_MS, value.fixationMs)
+            .putInt(KEY_CHEST_FIXATION_MS, value.chestFixationMs)
+            .putInt(KEY_ELBOW_ANGLE_DEG, value.elbowAngleDeg)
+            .putBoolean(KEY_SHOW_SKELETON, value.showSkeleton)
         QUICK_EXERCISES.forEach { type ->
             val values = value.quickValues.getValue(type)
             editor.putString(KEY_QUICK_PREFIX + type.name, encodeQuickValues(values))
@@ -259,7 +310,11 @@ class SettingsRepository(context: Context) {
         const val KEY_WEEKLY_GOAL = "weekly_goal"
         const val KEY_DEFAULT_WEIGHT = "default_weight"
         const val KEY_STATS_PERIOD = "stats_period"
-        const val KEY_FIXATION_PRESET = "fixation_preset"
+        const val KEY_FIXATION_PRESET = "fixation_preset" // legacy
+        const val KEY_FIXATION_MS = "fixation_ms"
+        const val KEY_CHEST_FIXATION_MS = "chest_fixation_ms"
+        const val KEY_ELBOW_ANGLE_DEG = "elbow_angle_deg"
+        const val KEY_SHOW_SKELETON = "show_skeleton"
         const val KEY_QUICK_PREFIX = "quick_set_"
         const val KEY_GPP_EXERCISES = "gpp_exercises"
         val QUICK_EXERCISES = listOf(

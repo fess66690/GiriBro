@@ -482,9 +482,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setFixationPreset(preset: FixationPreset) {
+    fun setFixationMs(value: Int) {
         updateSetting("Не удалось сохранить порог фиксации") {
-            app.settings.setFixationPreset(preset)
+            app.settings.setFixationMs(value)
+        }
+    }
+
+    fun setChestFixationMs(value: Int) {
+        updateSetting("Не удалось сохранить фиксацию на груди") {
+            app.settings.setChestFixationMs(value)
+        }
+    }
+
+    fun setElbowAngleDeg(value: Int) {
+        updateSetting("Не удалось сохранить угол локтя") {
+            app.settings.setElbowAngleDeg(value)
+        }
+    }
+
+    fun setShowSkeleton(value: Boolean) {
+        updateSetting("Не удалось сохранить настройку скелета") {
+            app.settings.setShowSkeleton(value)
         }
     }
 

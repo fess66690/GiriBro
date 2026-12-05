@@ -20,8 +20,8 @@ enum class RepExercise(
 }
 
 /**
- * Порог фиксации: 0,4 с — тренировочный, 0,6 с — строгий,
- * 0,8 с — соревновательный стандарт.
+ * Старые пресеты фиксации. Оставлены для чтения резервных копий.
+ * Новые настройки хранят порог в миллисекундах.
  */
 enum class FixationPreset(
     val seconds: Float,
@@ -35,6 +35,26 @@ enum class FixationPreset(
     companion object {
         fun fromName(name: String?): FixationPreset =
             entries.firstOrNull { it.name == name } ?: COMPETITION
+
+        /** Миграция старого пресета в миллисекунды. */
+        fun msFromName(name: String?): Int = when (name) {
+            TRAINING.name -> 400
+            STRICT.name -> 600
+            COMPETITION.name -> 800
+            else -> DEFAULT_FIXATION_MS
+        }
+
+        const val DEFAULT_FIXATION_MS = 250
+        const val MIN_FIXATION_MS = 1
+        const val MAX_FIXATION_MS = 1500
+        const val JUDGE_HINT_MS_MIN = 700
+        const val JUDGE_HINT_MS_MAX = 800
+        const val DEFAULT_CHEST_FIXATION_MS = 100
+        const val MIN_CHEST_FIXATION_MS = 1
+        const val MAX_CHEST_FIXATION_MS = 1500
+        const val DEFAULT_ELBOW_ANGLE_DEG = 138
+        const val MIN_ELBOW_ANGLE_DEG = 90
+        const val MAX_ELBOW_ANGLE_DEG = 180
     }
 }
 
@@ -85,6 +105,8 @@ data class ExerciseProfile(
     val topGraceMs: Long,
     /** Пауза после повтора, чтобы не посчитать его дважды. */
     val releaseMs: Long,
+    /** Минимальная фиксация на груди (стойка/вис-переход) для полного цикла. */
+    val chestFixationMs: Long = FixationPreset.DEFAULT_CHEST_FIXATION_MS.toLong(),
     /** Техника повтора: замок, полный цикл или попеременная работа рук. */
     val technique: RepTechnique
 ) {
@@ -92,18 +114,13 @@ data class ExerciseProfile(
     val minRepIntervalMs: Long get() = (minRepIntervalSec * 1000f).toLong()
 
     /**
-     * Фактическое время подтверждения верхней точки. В толчке и ДЦ гири
-     * уходят вниз сразу после замка, поэтому ждать полный порог невозможно:
-     * используем короткое подтверждение, зависящее от выбранного порога.
+     * Время подтверждения верхней точки. Настраивается пользователем
+     * (бегунок "Порог фиксации") и применяется напрямую.
      */
     val effectiveFixationSec: Float
-        get() = when (technique) {
-            RepTechnique.SHORT_LOCKOUT,
-            RepTechnique.FULL_CYCLE -> (fixationSec * 0.25f).coerceIn(0.15f, 0.30f)
-            RepTechnique.ALTERNATING -> fixationSec
-        }
+        get() = fixationSec
 
-    val effectiveFixationMs: Long get() = (effectiveFixationSec * 1000f).toLong()
+    val effectiveFixationMs: Long get() = fixationMs
 
     /** В ДЦ новый повтор возможен только после возврата гирь в вис. */
     val rearmRequiresHang: Boolean get() = technique == RepTechnique.FULL_CYCLE
@@ -112,49 +129,74 @@ data class ExerciseProfile(
     val alternateSides: Boolean get() = technique == RepTechnique.ALTERNATING
 
     companion object {
-        fun of(exercise: RepExercise, preset: FixationPreset): ExerciseProfile =
-            when (exercise) {
+        fun of(
+            exercise: RepExercise,
+            fixationMs: Int = FixationPreset.DEFAULT_FIXATION_MS,
+            chestFixationMs: Int = FixationPreset.DEFAULT_CHEST_FIXATION_MS,
+            elbowAngleDeg: Int = FixationPreset.DEFAULT_ELBOW_ANGLE_DEG
+        ): ExerciseProfile {
+            val fixationSec = fixationMs.coerceIn(
+                FixationPreset.MIN_FIXATION_MS,
+                FixationPreset.MAX_FIXATION_MS
+            ) / 1000f
+            val elbow = elbowAngleDeg.coerceIn(
+                FixationPreset.MIN_ELBOW_ANGLE_DEG,
+                FixationPreset.MAX_ELBOW_ANGLE_DEG
+            ).toFloat()
+            val chestMs = chestFixationMs.coerceIn(
+                FixationPreset.MIN_CHEST_FIXATION_MS,
+                FixationPreset.MAX_CHEST_FIXATION_MS
+            ).toLong()
+            return when (exercise) {
                 // Толчок считаем по той же схеме, что ДЦ (короткое подтверждение
                 // замка и такие же пороги), но без требования сброса в вис.
                 RepExercise.JERK -> ExerciseProfile(
                     exercise = exercise,
-                    fixationSec = preset.seconds,
+                    fixationSec = fixationSec,
                     bothHands = true,
                     minRepIntervalSec = 1.0f,
                     wristAboveShoulderRatio = 0.45f,
-                    elbowStraightDeg = 155f,
+                    elbowStraightDeg = elbow,
                     maxTorsoTiltDeg = 30f,
                     topGraceMs = 180,
                     releaseMs = 300,
+                    chestFixationMs = chestMs,
                     technique = RepTechnique.SHORT_LOCKOUT
                 )
 
                 RepExercise.LONG_CYCLE -> ExerciseProfile(
                     exercise = exercise,
-                    fixationSec = preset.seconds,
+                    fixationSec = fixationSec,
                     bothHands = true,
                     minRepIntervalSec = 1.0f,
                     wristAboveShoulderRatio = 0.45f,
-                    elbowStraightDeg = 155f,
+                    elbowStraightDeg = elbow,
                     maxTorsoTiltDeg = 30f,
                     topGraceMs = 180,
                     releaseMs = 300,
+                    chestFixationMs = chestMs,
                     technique = RepTechnique.FULL_CYCLE
                 )
 
                 RepExercise.SNATCH -> ExerciseProfile(
                     exercise = exercise,
-                    fixationSec = preset.seconds,
+                    fixationSec = fixationSec,
                     bothHands = false,
                     minRepIntervalSec = 0.9f,
                     wristAboveShoulderRatio = 0.40f,
-                    elbowStraightDeg = 155f,
+                    elbowStraightDeg = elbow,
                     maxTorsoTiltDeg = 30f,
                     topGraceMs = 220,
                     releaseMs = 250,
+                    chestFixationMs = chestMs,
                     technique = RepTechnique.ALTERNATING
                 )
             }
+        }
+
+        /** Совместимость со старыми пресетами (резервные копии/старый код). */
+        fun of(exercise: RepExercise, preset: FixationPreset): ExerciseProfile =
+            of(exercise, fixationMs = (preset.seconds * 1000f).toInt())
     }
 }
 
