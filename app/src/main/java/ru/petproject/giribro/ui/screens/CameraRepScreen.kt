@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
@@ -744,6 +745,7 @@ private fun CounterSetupCard(
 
 @Composable
 private fun ResultSummary(state: CameraRepUiState) {
+    val context = LocalContext.current
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -777,7 +779,35 @@ private fun ResultSummary(state: CameraRepUiState) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
             )
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { shareResult(context, state) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Поделиться результатом")
+            }
         }
+    }
+}
+
+/** Текст итога подхода для «Поделиться»: без ссылок и отправки на сервер. */
+private fun shareResult(context: android.content.Context, state: CameraRepUiState) {
+    val summary = buildString {
+        appendLine("GiriBro · ${state.exercise.label}")
+        appendLine("Повторы: ${state.total}")
+        appendLine("Время: ${formatClockPadded(state.elapsedSec)}")
+        appendLine("Темп: ${state.rpm} RPM")
+        appendLine("Объём: ${state.volumeKg.asTonnage()}")
+        append("Вес: ${state.weightKg} кг")
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, summary)
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, "Поделиться результатом"))
     }
 }
 
@@ -838,6 +868,23 @@ private fun AdvancedCounterCard(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(100, 250, 500, 800).forEach { ms ->
+                        FilterChip(
+                            selected = state.fixationMs == ms,
+                            onClick = {
+                                vm.applyCounterSettings(
+                                    ms,
+                                    state.chestFixationMs,
+                                    state.elbowAngleDeg,
+                                    state.showSkeleton
+                                )
+                            },
+                            label = { Text(ms.toString()) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
                 Text("Фиксация на груди: ${state.chestFixationMs} мс", style = MaterialTheme.typography.labelLarge)
                 Slider(
                     value = state.chestFixationMs.toFloat(),
@@ -856,6 +903,34 @@ private fun AdvancedCounterCard(
                     valueRange = FixationPreset.MIN_ELBOW_ANGLE_DEG.toFloat()..FixationPreset.MAX_ELBOW_ANGLE_DEG.toFloat()
                 )
                 Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Звук на повтор", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Короткий сигнал, когда повтор засчитан",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.repSound,
+                        onCheckedChange = { vm.setRepSound(it) }
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Вибрация на повтор", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Короткая вибрация, когда повтор засчитан",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.repVibration,
+                        onCheckedChange = { vm.setRepVibration(it) }
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Темп", style = MaterialTheme.typography.bodyMedium)

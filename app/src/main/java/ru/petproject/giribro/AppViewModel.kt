@@ -506,6 +506,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setRepSound(value: Boolean) {
+        updateSetting("Не удалось сохранить звук на повтор") {
+            app.settings.setRepSound(value)
+        }
+    }
+
+    fun setRepVibration(value: Boolean) {
+        updateSetting("Не удалось сохранить вибрацию на повтор") {
+            app.settings.setRepVibration(value)
+        }
+    }
+
     fun setQuickValues(type: SectionType, values: SetQuickValues) {
         updateSetting("Не удалось сохранить быстрые значения") {
             app.settings.setQuickValues(type, values)

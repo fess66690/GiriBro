@@ -58,6 +58,8 @@ class DiaryBackupTest {
         chestFixationMs = 120,
         elbowAngleDeg = 145,
         showSkeleton = false,
+        repSound = false,
+        repVibration = false,
         quickValues = SetQuickValues.defaults + mapOf(
             SectionType.SNATCH to SetQuickValues(
                 weights = listOf(18, 22),
@@ -294,6 +296,8 @@ class DiaryBackupTest {
         assertEquals(FixationPreset.DEFAULT_CHEST_FIXATION_MS, restored?.chestFixationMs)
         assertEquals(FixationPreset.DEFAULT_ELBOW_ANGLE_DEG, restored?.elbowAngleDeg)
         assertEquals(true, restored?.showSkeleton)
+        assertEquals(true, restored?.repSound)
+        assertEquals(true, restored?.repVibration)
     }
 
     @Test
@@ -304,6 +308,8 @@ class DiaryBackupTest {
         root.getJSONObject("settings").remove("chestFixationMs")
         root.getJSONObject("settings").remove("elbowAngleDeg")
         root.getJSONObject("settings").remove("showSkeleton")
+        root.getJSONObject("settings").remove("repSound")
+        root.getJSONObject("settings").remove("repVibration")
 
         val restored = DiaryBackupJson.decode(root.toString()).settings
 
@@ -311,6 +317,8 @@ class DiaryBackupTest {
         assertEquals(FixationPreset.DEFAULT_CHEST_FIXATION_MS, restored?.chestFixationMs)
         assertEquals(FixationPreset.DEFAULT_ELBOW_ANGLE_DEG, restored?.elbowAngleDeg)
         assertEquals(true, restored?.showSkeleton)
+        assertEquals(true, restored?.repSound)
+        assertEquals(true, restored?.repVibration)
     }
 
     @Test

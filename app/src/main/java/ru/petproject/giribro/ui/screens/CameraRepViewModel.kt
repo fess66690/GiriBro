@@ -1,9 +1,14 @@
 package ru.petproject.giribro.ui.screens
 
 import android.app.Application
+import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -35,6 +40,10 @@ data class CameraRepUiState(
     val chestFixationMs: Int = FixationPreset.DEFAULT_CHEST_FIXATION_MS,
     val elbowAngleDeg: Int = FixationPreset.DEFAULT_ELBOW_ANGLE_DEG,
     val showSkeleton: Boolean = true,
+    /** Звук на каждый засчитанный повтор. */
+    val repSound: Boolean = true,
+    /** Вибрация на каждый засчитанный повтор. */
+    val repVibration: Boolean = true,
 
     /** Цель подхода, выбранная перед стартом. */
     val goal: CounterGoal = CounterGoal.TIME,
@@ -127,6 +136,8 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastBeatIndex = -1L
     private var poseWasVisible = true
     private var tone: ToneGenerator? = null
+    private var repTone: ToneGenerator? = null
+    private val vibrator: Vibrator? by lazy { resolveVibrator() }
 
     init {
         // Вес и настройки счётчика берём из приложения как значения по умолчанию.
@@ -136,6 +147,8 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
         val chestFixationMs = settings?.chestFixationMs ?: FixationPreset.DEFAULT_CHEST_FIXATION_MS
         val elbowAngleDeg = settings?.elbowAngleDeg ?: FixationPreset.DEFAULT_ELBOW_ANGLE_DEG
         val showSkeleton = settings?.showSkeleton ?: true
+        val repSound = settings?.repSound ?: true
+        val repVibration = settings?.repVibration ?: true
         counter = RepCounter(
             ExerciseProfile.of(RepExercise.JERK, fixationMs, chestFixationMs, elbowAngleDeg)
         )
@@ -144,6 +157,8 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
             chestFixationMs = chestFixationMs,
             elbowAngleDeg = elbowAngleDeg,
             showSkeleton = showSkeleton,
+            repSound = repSound,
+            repVibration = repVibration,
             fixationSec = counter.profile.effectiveFixationSec,
             weightKg = settings?.defaultWeight ?: CameraRepUiState.DEFAULT_WEIGHT_KG
         )
@@ -239,6 +254,20 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
                 fixationSec = counter.profile.effectiveFixationSec
             )
         }
+    }
+
+    /** Звук и вибрация на повтор: сохраняются в настройках приложения. */
+    fun setRepSound(enabled: Boolean) {
+        if (_state.value.repSound == enabled) return
+        _state.value = _state.value.copy(repSound = enabled)
+        if (!enabled) releaseRepTone()
+        runCatching { (getApplication() as GiriBroApp).settings.setRepSound(enabled) }
+    }
+
+    fun setRepVibration(enabled: Boolean) {
+        if (_state.value.repVibration == enabled) return
+        _state.value = _state.value.copy(repVibration = enabled)
+        runCatching { (getApplication() as GiriBroApp).settings.setRepVibration(enabled) }
     }
 
     fun setAutoCount(enabled: Boolean) {
@@ -338,6 +367,7 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
             manualCorrections = _state.value.manualCorrections + 1
         )
         applySnapshot(counter.currentSnapshot())
+        feedbackRep()
     }
 
     fun removeRep() {
@@ -381,6 +411,7 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
         poseWasVisible = true
         val update = counter.process(frame)
         lastEvent = update.events.lastOrNull()
+        if (update.events.any { it is RepEvent.Counted }) feedbackRep()
         _state.value = _state.value.copy(frame = frame)
         applySnapshot(update.snapshot)
     }
@@ -490,6 +521,43 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
         return tone
     }
 
+    /** Короткий звук и вибрация, когда повтор засчитан. */
+    private fun feedbackRep() {
+        val current = _state.value
+        if (current.repSound) {
+            val generator = repTone ?: runCatching {
+                ToneGenerator(AudioManager.STREAM_MUSIC, 80).also { repTone = it }
+            }.getOrNull()
+            runCatching { generator?.startTone(ToneGenerator.TONE_PROP_ACK, 60) }
+        }
+        if (current.repVibration) {
+            val device = vibrator ?: return
+            runCatching {
+                if (device.hasVibrator()) {
+                    device.vibrate(
+                        VibrationEffect.createOneShot(35L, VibrationEffect.DEFAULT_AMPLITUDE)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resolveVibrator(): Vibrator? {
+        val context = getApplication<Application>()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
+                ?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    private fun releaseRepTone() {
+        runCatching { repTone?.release() }
+        repTone = null
+    }
+
     private fun releaseTone() {
         runCatching { tone?.release() }
         tone = null
@@ -498,6 +566,7 @@ class CameraRepViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         ticker?.cancel()
         releaseTone()
+        releaseRepTone()
         poseSource?.close()
         poseSource = null
         super.onCleared()

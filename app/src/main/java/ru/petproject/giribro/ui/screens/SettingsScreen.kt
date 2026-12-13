@@ -360,6 +360,16 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(100, 250, 500, 800).forEach { ms ->
+                        FilterChip(
+                            selected = settings.fixationMs == ms,
+                            onClick = { vm.setFixationMs(ms) },
+                            label = { Text(ms.toString()) }
+                        )
+                    }
+                }
                 if (settings.fixationMs != FixationPreset.DEFAULT_FIXATION_MS) {
                     Text(
                         "700–800 мс — примерно как у судьи.",
@@ -407,6 +417,34 @@ fun SettingsScreen(
                     Switch(
                         checked = settings.showSkeleton,
                         onCheckedChange = { vm.setShowSkeleton(it) }
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Звук на повтор", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Короткий сигнал, когда повтор засчитан.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.repSound,
+                        onCheckedChange = { vm.setRepSound(it) }
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Вибрация на повтор", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Короткая вибрация, когда повтор засчитан.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.repVibration,
+                        onCheckedChange = { vm.setRepVibration(it) }
                     )
                 }
                 Spacer(Modifier.height(10.dp))

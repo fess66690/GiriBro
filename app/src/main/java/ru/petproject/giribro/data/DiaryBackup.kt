@@ -128,6 +128,8 @@ object DiaryBackupJson {
                     .put("chestFixationMs", settings.chestFixationMs)
                     .put("elbowAngleDeg", settings.elbowAngleDeg)
                     .put("showSkeleton", settings.showSkeleton)
+                    .put("repSound", settings.repSound)
+                    .put("repVibration", settings.repVibration)
                     // legacy name kept for older app versions
                     .put(
                         "fixationPreset",
@@ -424,6 +426,8 @@ object DiaryBackupJson {
         elbowAngleDeg = obj.optInt("elbowAngleDeg", FixationPreset.DEFAULT_ELBOW_ANGLE_DEG)
             .coerceIn(FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG),
         showSkeleton = if (obj.has("showSkeleton")) obj.optBoolean("showSkeleton", true) else true,
+        repSound = if (obj.has("repSound")) obj.optBoolean("repSound", true) else true,
+        repVibration = if (obj.has("repVibration")) obj.optBoolean("repVibration", true) else true,
         quickValues = decodeQuickValues(obj.optJSONObject("quickValues")),
         gppExercises = SetQuickValues.sanitizeNames(
             decodeStringArray(obj.optJSONArray("gppExercises"))

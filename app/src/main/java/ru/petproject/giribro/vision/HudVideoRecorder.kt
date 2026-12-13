@@ -12,7 +12,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import ru.petproject.giribro.logging.AppLog
+import java.util.ArrayDeque
 import kotlin.math.max
 
 /**
@@ -34,6 +36,11 @@ class HudVideoRecorder(
     private var height = 0
     private val bufferInfo = MediaCodec.BufferInfo()
     private val lock = Any()
+    /** Время сдачи кадров на вход кодека: PTS отражает реальный темп камеры. */
+    private val pendingPtsUs = ArrayDeque<Long>()
+    private var firstFrameUs = 0L
+    private var lastSubmittedUs = 0L
+    private var lastWrittenUs = 0L
 
     @Volatile
     private var stopped = false
@@ -68,6 +75,11 @@ class HudVideoRecorder(
                 } finally {
                     surface.unlockCanvasAndPost(canvas)
                 }
+                val nowUs = SystemClock.elapsedRealtimeNanos() / 1000L
+                if (firstFrameUs == 0L) firstFrameUs = nowUs
+                val ptsUs = max(nowUs - firstFrameUs, lastSubmittedUs + MIN_FRAME_STEP_US)
+                lastSubmittedUs = ptsUs
+                pendingPtsUs.addLast(ptsUs)
                 frameIndex++
                 drain(c, endOfStream = false)
             } catch (t: Throwable) {
@@ -148,9 +160,15 @@ class HudVideoRecorder(
                     if (buffer != null && bufferInfo.size > 0 && muxerStarted && m != null) {
                         buffer.position(bufferInfo.offset)
                         buffer.limit(bufferInfo.offset + bufferInfo.size)
-                        if (bufferInfo.presentationTimeUs == 0L) {
-                            bufferInfo.presentationTimeUs = frameIndex * 1_000_000L / FPS
+                        // Timestamp поверхности может быть нулевым: берём реальное
+                        // время сдачи кадра, чтобы видео не ускорялось.
+                        val queued = pendingPtsUs.pollFirst()
+                        bufferInfo.presentationTimeUs = if (queued != null) {
+                            max(queued, lastWrittenUs + 1L)
+                        } else {
+                            lastWrittenUs + MIN_FRAME_STEP_US
                         }
+                        lastWrittenUs = bufferInfo.presentationTimeUs
                         m.writeSampleData(trackIndex, buffer, bufferInfo)
                     }
                     c.releaseOutputBuffer(index, false)
@@ -221,6 +239,8 @@ class HudVideoRecorder(
     companion object {
         private const val TAG = "GiriBroREC"
         private const val FPS = 20
+        /** Минимальный шаг между кадрами, чтобы PTS строго рос. */
+        private const val MIN_FRAME_STEP_US = 1_000L
 
         private fun calcBitRate(width: Int, height: Int, fps: Int): Int {
             val pixelsPerSec = width.toLong() * height.toLong() * fps.toLong()

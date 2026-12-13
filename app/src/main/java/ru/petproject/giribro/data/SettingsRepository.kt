@@ -39,6 +39,10 @@ data class Settings(
     val elbowAngleDeg: Int = FixationPreset.DEFAULT_ELBOW_ANGLE_DEG,
     /** Показывать скелет поверх видео. */
     val showSkeleton: Boolean = true,
+    /** Звук при засчитанном повторе. */
+    val repSound: Boolean = true,
+    /** Короткая вибрация при засчитанном повторе. */
+    val repVibration: Boolean = true,
     /** Быстрые значения веса/повторов/времени для каждого гиревого упражнения. */
     val quickValues: Map<SectionType, SetQuickValues> = SetQuickValues.defaults,
     /** Названия упражнений ОФП, которые вводил пользователь. */
@@ -88,6 +92,8 @@ class SettingsRepository(context: Context) {
         elbowAngleDeg = readInt(KEY_ELBOW_ANGLE_DEG, FixationPreset.DEFAULT_ELBOW_ANGLE_DEG)
             .coerceIn(FixationPreset.MIN_ELBOW_ANGLE_DEG, FixationPreset.MAX_ELBOW_ANGLE_DEG),
         showSkeleton = runCatching { prefs.getBoolean(KEY_SHOW_SKELETON, true) }.getOrDefault(true),
+        repSound = runCatching { prefs.getBoolean(KEY_REP_SOUND, true) }.getOrDefault(true),
+        repVibration = runCatching { prefs.getBoolean(KEY_REP_VIBRATION, true) }.getOrDefault(true),
         quickValues = QUICK_EXERCISES.associateWith { type ->
             loadQuickValues(type)
         },
@@ -223,6 +229,18 @@ class SettingsRepository(context: Context) {
         _state.value = _state.value.copy(showSkeleton = value)
     }
 
+    /** Звук на засчитанный повтор. */
+    fun setRepSound(value: Boolean) {
+        prefs.edit().putBoolean(KEY_REP_SOUND, value).apply()
+        _state.value = _state.value.copy(repSound = value)
+    }
+
+    /** Вибрация на засчитанный повтор. */
+    fun setRepVibration(value: Boolean) {
+        prefs.edit().putBoolean(KEY_REP_VIBRATION, value).apply()
+        _state.value = _state.value.copy(repVibration = value)
+    }
+
     fun setAthleteGender(gender: NormGender) {
         prefs.edit().putString(KEY_ATHLETE_GENDER, gender.name).apply()
         _profile.value = _profile.value.copy(gender = gender)
@@ -296,6 +314,8 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_CHEST_FIXATION_MS, value.chestFixationMs)
             .putInt(KEY_ELBOW_ANGLE_DEG, value.elbowAngleDeg)
             .putBoolean(KEY_SHOW_SKELETON, value.showSkeleton)
+            .putBoolean(KEY_REP_SOUND, value.repSound)
+            .putBoolean(KEY_REP_VIBRATION, value.repVibration)
         QUICK_EXERCISES.forEach { type ->
             val values = value.quickValues.getValue(type)
             editor.putString(KEY_QUICK_PREFIX + type.name, encodeQuickValues(values))
@@ -315,6 +335,8 @@ class SettingsRepository(context: Context) {
         const val KEY_CHEST_FIXATION_MS = "chest_fixation_ms"
         const val KEY_ELBOW_ANGLE_DEG = "elbow_angle_deg"
         const val KEY_SHOW_SKELETON = "show_skeleton"
+        const val KEY_REP_SOUND = "rep_sound"
+        const val KEY_REP_VIBRATION = "rep_vibration"
         const val KEY_QUICK_PREFIX = "quick_set_"
         const val KEY_GPP_EXERCISES = "gpp_exercises"
         val QUICK_EXERCISES = listOf(
