@@ -7,6 +7,7 @@
 | Пакет | `ru.petproject.giribro` |
 | versionName | `0.3.3` |
 | versionCode | `6` |
+| Коммит кода | `2e97eea` (ветка `0.3.3`) |
 | Файл | `dist\giribro-0.3.3.apk` |
 | SHA-256 | `CD176269C96D1BF53AC986541CEB35AD05FE57536159A46643C39E9DE2F910C5` |
 | Подпись | та же, что у `0.2.0/0.3.0/0.3.1/0.3.2` (SHA-256 сертификата `806258b4b5ce6ec476f7a1df99e1680d17f52605c36eb685d9fded5ade46f19c`) |

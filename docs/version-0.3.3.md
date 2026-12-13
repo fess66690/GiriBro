@@ -39,6 +39,7 @@
 ## APK
 
 - Файл: `dist/giribro-0.3.3.apk`
+- Коммит кода: `2e97eea` (ветка `0.3.3`)
 - versionCode / versionName: `6` / `0.3.3`
 - SHA-256: `CD176269C96D1BF53AC986541CEB35AD05FE57536159A46643C39E9DE2F910C5`
 - Размер: 26 231 765 байт (~25,0 МБ), universal APK (`arm64-v8a` + `armeabi-v7a`)
