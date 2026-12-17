@@ -83,7 +83,9 @@ data class WorkoutCardContent(
                 sections = visibleSections.map { section ->
                     WorkoutCardSection(
                         type = section.type,
-                        title = section.type.label,
+                        title = section.sets.firstOrNull()?.exerciseName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: section.type.label,
                         details = buildString {
                             if (section.type == SectionType.GPP) {
                                 val names = section.sets

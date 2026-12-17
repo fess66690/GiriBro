@@ -59,7 +59,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            GiriBroTheme(darkTheme = darkTheme) {
+            GiriBroTheme(
+                darkTheme = darkTheme,
+                accentPalette = settings.accentPalette,
+                disciplinePalette = settings.disciplinePalette
+            ) {
                 AppRoot(
                     vm = vm,
                     shortcutRoute = shortcutRoute,

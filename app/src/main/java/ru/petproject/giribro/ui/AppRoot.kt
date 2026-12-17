@@ -45,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.collect
 import ru.petproject.giribro.AppViewModel
+import ru.petproject.giribro.data.BottomNavItemId
 import ru.petproject.giribro.data.SetCaptureMode
 import ru.petproject.giribro.data.WorkoutDraftJson
 import ru.petproject.giribro.data.WorkoutDraftStore
@@ -68,19 +69,19 @@ import ru.petproject.giribro.ui.screens.workoutShareText
 import java.time.LocalDate
 
 private data class BottomItem(
-    val route: String,
+    val id: BottomNavItemId,
     val label: String,
     val icon: ImageVector,
     val accent: Boolean = false
 )
 
-private val bottomItems = listOf(
-    BottomItem("diary", "Дневник", Icons.Outlined.FitnessCenter),
-    BottomItem("stats", "Метрики", Icons.Outlined.Insights),
-    BottomItem("camera-rep", "Счётчик", Icons.Outlined.PhotoCamera, accent = true),
-    BottomItem("timer", "Таймер", Icons.Outlined.Timer),
-    BottomItem("profile", "Профиль", Icons.Outlined.Person)
-)
+private fun bottomItem(id: BottomNavItemId): BottomItem = when (id) {
+    BottomNavItemId.DIARY -> BottomItem(id, id.label, Icons.Outlined.FitnessCenter)
+    BottomNavItemId.STATS -> BottomItem(id, id.label, Icons.Outlined.Insights)
+    BottomNavItemId.CAMERA_REP -> BottomItem(id, id.label, Icons.Outlined.PhotoCamera, accent = true)
+    BottomNavItemId.TIMER -> BottomItem(id, id.label, Icons.Outlined.Timer)
+    BottomNavItemId.PROFILE -> BottomItem(id, id.label, Icons.Outlined.Person)
+}
 
 private val profileRoutes = setOf("profile", "body", "norms", "settings")
 
@@ -152,21 +153,22 @@ fun AppRoot(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (baseRoute != "new" && !timerFullScreen) {
+                val visibleBottomItems = settings.bottomNavConfig.visibleItems().map(::bottomItem)
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    bottomItems.forEach { item ->
+                    visibleBottomItems.forEach { item ->
                         NavigationBarItem(
-                            selected = if (item.route == "profile") {
+                            selected = if (item.id == BottomNavItemId.PROFILE) {
                                 baseRoute in profileRoutes
                             } else {
-                                baseRoute == item.route
+                                baseRoute == item.id.route
                             },
                             onClick = {
-                                val target = if (item.route == "camera-rep") {
+                                val target = if (item.id == BottomNavItemId.CAMERA_REP) {
                                     cameraRepRoute(null)
                                 } else {
-                                    item.route
+                                    item.id.route
                                 }
-                                if (baseRoute != item.route) {
+                                if (baseRoute != item.id.route) {
                                     navController.navigate(target) {
                                         popUpTo(navController.graph.findStartDestination().id) {
                                             saveState = true
@@ -302,7 +304,8 @@ fun AppRoot(
                         onBack = { navController.popBackStack() },
                         initialExercise = exercise,
                         initialCaptureMode = mode,
-                        initialDurationSec = entry.arguments?.getInt("duration") ?: 0
+                        initialDurationSec = entry.arguments?.getInt("duration") ?: 0,
+                        showTonnage = settings.tonnageVisibility.showInCounter
                     )
                 }
                 composable(
@@ -326,6 +329,8 @@ fun AppRoot(
                         defaultWeight = settings.defaultWeight,
                         quickValues = settings.quickValues,
                         gppExercises = settings.gppExercises,
+                        exerciseTemplates = settings.exerciseTemplates,
+                        showTonnage = settings.tonnageVisibility.showInWorkout,
                         onRememberGppExercise = vm::addGppExercise,
                         initialWorkout = source,
                         repeat = isRepeat,
@@ -354,8 +359,10 @@ fun AppRoot(
 
             if (showCompletionDialog && completionDraft != null) {
                 val draft = completionDraft
+                val showTonnageInWorkout = settings.tonnageVisibility.showInWorkout
                 WorkoutCompletionDialog(
                     draft = draft,
+                    showTonnage = showTonnageInWorkout,
                     onSave = {
                         vm.saveWorkout(draft.asTodayWorkout()) {
                             draftStore.clear()
@@ -370,7 +377,7 @@ fun AppRoot(
                     onShare = {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, workoutShareText(draft))
+                            putExtra(Intent.EXTRA_TEXT, workoutShareText(draft, showTonnageInWorkout))
                         }
                         runCatching {
                             context.startActivity(

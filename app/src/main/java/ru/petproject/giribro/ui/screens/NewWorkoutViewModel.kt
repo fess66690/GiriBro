@@ -9,6 +9,7 @@ import ru.petproject.giribro.data.Section
 import ru.petproject.giribro.data.SectionType
 import ru.petproject.giribro.data.SetCaptureMode
 import ru.petproject.giribro.data.SetEntry
+import ru.petproject.giribro.data.SetQuickValues
 import ru.petproject.giribro.data.Workout
 import ru.petproject.giribro.data.WorkoutDraft
 import ru.petproject.giribro.data.WorkoutValidator
@@ -19,7 +20,9 @@ class NewWorkoutViewModel : ViewModel() {
     data class DraftSection(
         val key: Long,
         val type: SectionType,
-        val sets: List<SetEntry> = emptyList()
+        val sets: List<SetEntry> = emptyList(),
+        /** Название пользовательского шаблона, если блок добавлен из него. */
+        val exerciseName: String = ""
     )
 
     data class Draft(
@@ -82,7 +85,8 @@ class NewWorkoutViewModel : ViewModel() {
                 DraftSection(
                     key = nextKey++,
                     type = section.type,
-                    sets = section.sets
+                    sets = section.sets,
+                    exerciseName = section.sets.firstOrNull()?.exerciseName.orEmpty()
                 )
             }
         )
@@ -131,9 +135,15 @@ class NewWorkoutViewModel : ViewModel() {
         _draft.value = Draft()
     }
 
-    fun addSection(type: SectionType) {
+    fun addSection(type: SectionType, exerciseName: String = "") {
         _draft.update {
-            it.copy(sections = it.sections + DraftSection(nextKey++, type))
+            it.copy(
+                sections = it.sections + DraftSection(
+                    key = nextKey++,
+                    type = type,
+                    exerciseName = exerciseName.trim().take(SetQuickValues.MAX_NAME_LENGTH)
+                )
+            )
         }
     }
 
@@ -219,7 +229,8 @@ class NewWorkoutViewModel : ViewModel() {
                         // Новый подход по умолчанию повторяет паузу предыдущего:
                         // так удобно держать один ритм, а потом точечно менять.
                         val rest = section.sets.lastOrNull()?.restSec ?: entry.restSec
-                        section.copy(sets = section.sets + entry.copy(restSec = rest))
+                        val name = entry.exerciseName.ifBlank { section.exerciseName }
+                        section.copy(sets = section.sets + entry.copy(restSec = rest, exerciseName = name))
                     } else {
                         section
                     }

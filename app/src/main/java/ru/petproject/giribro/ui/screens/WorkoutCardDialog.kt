@@ -51,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.petproject.giribro.data.DisciplinePalette
 import ru.petproject.giribro.data.Workout
 import ru.petproject.giribro.data.WorkoutCardContent
 import ru.petproject.giribro.ui.cards.WorkoutCardRenderer
@@ -60,12 +61,14 @@ import ru.petproject.giribro.ui.cards.WorkoutCardSharing
 @Composable
 fun WorkoutCardDialog(
     workout: Workout,
+    palette: DisciplinePalette = DisciplinePalette.CLASSIC,
+    showTonnage: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val card = remember(workout) { WorkoutCardContent.from(workout) }
-    val bitmap by produceState<Bitmap?>(initialValue = null, card) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, card, palette, showTonnage) {
         value = withContext(Dispatchers.Default) {
-            WorkoutCardRenderer.render(card)
+            WorkoutCardRenderer.render(card, palette, showTonnage)
         }
     }
     val context = LocalContext.current

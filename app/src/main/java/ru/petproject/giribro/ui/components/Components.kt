@@ -21,21 +21,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.staticCompositionLocalOf
+import ru.petproject.giribro.data.DisciplinePalette
 import ru.petproject.giribro.data.SectionType
 
-fun sectionColor(type: SectionType): Color = when (type) {
-    SectionType.WARMUP -> Color(0xFF9CCC65)
-    SectionType.JERK -> Color(0xFFD4FF4F)
-    SectionType.SNATCH -> Color(0xFFFFC46B)
-    SectionType.LONG_CYCLE -> Color(0xFF7FD1FF)
-    SectionType.SWINGS -> Color(0xFFFF9E80)
-    SectionType.GPP -> Color(0xFFC9A6FF)
-    SectionType.COOLDOWN -> Color(0xFF9BB0A0)
-}
+val LocalDisciplinePalette = staticCompositionLocalOf { DisciplinePalette.CLASSIC }
+
+fun sectionColor(
+    type: SectionType,
+    palette: DisciplinePalette = DisciplinePalette.CLASSIC
+): Color = Color(palette.colorOf(type))
+@Composable
+fun sectionColorFor(type: SectionType): Color = sectionColor(type, LocalDisciplinePalette.current)
 
 @Composable
 fun SectionBadge(type: SectionType, modifier: Modifier = Modifier) {
-    val color = sectionColor(type)
+    val color = sectionColorFor(type)
     Box(
         modifier
             .background(color.copy(alpha = 0.16f), RoundedCornerShape(50))

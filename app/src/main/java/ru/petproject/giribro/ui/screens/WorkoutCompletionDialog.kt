@@ -28,7 +28,7 @@ internal fun WorkoutDraft.asTodayWorkout(): Workout = Workout(
 )
 
 /** Короткий текст для системного «Поделиться». */
-internal fun workoutShareText(draft: WorkoutDraft): String {
+internal fun workoutShareText(draft: WorkoutDraft, showTonnage: Boolean = true): String {
     val workout = draft.asTodayWorkout()
     val date = workout.date.format(
         DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru"))
@@ -48,7 +48,7 @@ internal fun workoutShareText(draft: WorkoutDraft): String {
             )
         }
         append("\nПовторы: ").append(workout.reps)
-        if (workout.tonnageKg > 0.0) {
+        if (showTonnage && workout.tonnageKg > 0.0) {
             append("\nТоннаж: ").append(workout.tonnageKg.asTonnage())
         }
         append("\nВремя: ").append(workout.durationSec).append(" с")
@@ -62,6 +62,7 @@ internal fun workoutShareText(draft: WorkoutDraft): String {
 @Composable
 fun WorkoutCompletionDialog(
     draft: WorkoutDraft,
+    showTonnage: Boolean = true,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onEdit: () -> Unit,
@@ -85,7 +86,7 @@ fun WorkoutCompletionDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (workout.tonnageKg > 0.0) {
+                if (showTonnage && workout.tonnageKg > 0.0) {
                     Text(
                         "Тоннаж: ${workout.tonnageKg.asTonnage()}",
                         style = MaterialTheme.typography.bodySmall,

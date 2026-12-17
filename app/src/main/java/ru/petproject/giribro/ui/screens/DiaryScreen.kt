@@ -56,6 +56,7 @@ import ru.petproject.giribro.ui.components.SectionBadge
 import ru.petproject.giribro.ui.components.SectionTitle
 import ru.petproject.giribro.ui.components.StatTile
 import ru.petproject.giribro.ui.components.sectionColor
+import ru.petproject.giribro.ui.components.sectionColorFor
 import ru.petproject.giribro.util.computeStreak
 import ru.petproject.giribro.util.pluralRu
 import ru.petproject.giribro.util.ruDayMonth
@@ -88,6 +89,7 @@ fun DiaryScreen(
     val monthTonnage = monthWorkouts.sumOf { it.tonnageKg }
     val totalTonnage = workouts.sumOf { it.tonnageKg }
     val streak = computeStreak(workouts.map { it.date }, settings.weeklyGoal, today)
+    val showTonnage = settings.tonnageVisibility.showInDiary
 
     var selected by remember { mutableStateOf<Workout?>(null) }
     var cardWorkout by remember { mutableStateOf<Workout?>(null) }
@@ -134,7 +136,8 @@ fun DiaryScreen(
                     streak = streak,
                     weekCount = weekWorkouts.size,
                     goal = settings.weeklyGoal,
-                    weekTonnage = weekTonnage
+                    weekTonnage = weekTonnage,
+                    showTonnage = showTonnage
                 )
             }
 
@@ -143,13 +146,13 @@ fun DiaryScreen(
                     StatTile(
                         label = "За месяц",
                         value = "${monthWorkouts.size}",
-                        caption = "трен. · ${monthTonnage.asShortTonnage()}",
+                        caption = if (showTonnage) "трен. · ${monthTonnage.asShortTonnage()}" else "тренировок",
                         modifier = Modifier.weight(1f)
                     )
                     StatTile(
                         label = "Всего",
                         value = "${workouts.size}",
-                        caption = "трен. · ${totalTonnage.asShortTonnage()}",
+                        caption = if (showTonnage) "трен. · ${totalTonnage.asShortTonnage()}" else "тренировок",
                         modifier = Modifier.weight(1f)
                     )
                     StatTile(
@@ -175,7 +178,7 @@ fun DiaryScreen(
                 }
             } else {
                 items(workouts, key = { it.id }) { workout ->
-                    WorkoutRow(workout) { selected = workout }
+                    WorkoutRow(workout, showTonnage = showTonnage) { selected = workout }
                 }
             }
         }
@@ -195,6 +198,7 @@ fun DiaryScreen(
     selected?.let { workout ->
         WorkoutDetailsDialog(
             workout = workout,
+            showTonnage = showTonnage,
             onDismiss = { selected = null },
             onDelete = {
                 vm.deleteWorkout(workout)
@@ -218,13 +222,15 @@ fun DiaryScreen(
     cardWorkout?.let { workout ->
         WorkoutCardDialog(
             workout = workout,
+            palette = settings.disciplinePalette,
+            showTonnage = showTonnage,
             onDismiss = { cardWorkout = null }
         )
     }
 }
 
 @Composable
-private fun StreakCard(streak: Int, weekCount: Int, goal: Int, weekTonnage: Double) {
+private fun StreakCard(streak: Int, weekCount: Int, goal: Int, weekTonnage: Double, showTonnage: Boolean) {
     val primary = MaterialTheme.colorScheme.primary
     Card(
         colors = CardDefaults.cardColors(
@@ -287,18 +293,20 @@ private fun StreakCard(streak: Int, weekCount: Int, goal: Int, weekTonnage: Doub
                 color = primary,
                 trackColor = primary.copy(alpha = 0.18f)
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Тоннаж недели: ${weekTonnage.asTonnage()}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (showTonnage) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Тоннаж недели: ${weekTonnage.asTonnage()}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun WorkoutRow(workout: Workout, onClick: () -> Unit) {
+private fun WorkoutRow(workout: Workout, showTonnage: Boolean, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -362,12 +370,14 @@ private fun WorkoutRow(workout: Workout, onClick: () -> Unit) {
                 )
             }
 
-            Text(
-                workout.tonnageKg.asShortTonnage(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            if (showTonnage) {
+                Text(
+                    workout.tonnageKg.asShortTonnage(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }
@@ -375,6 +385,7 @@ private fun WorkoutRow(workout: Workout, onClick: () -> Unit) {
 @Composable
 private fun WorkoutDetailsDialog(
     workout: Workout,
+    showTonnage: Boolean,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
     onEdit: () -> Unit,
@@ -387,9 +398,18 @@ private fun WorkoutDetailsDialog(
             Column {
                 Text("${workout.date.ruDayMonth()}, ${workout.date.ruWeekday()}")
                 Text(
-                    workout.tonnageKg.asTonnage() + " · ${workout.reps} " +
-                        pluralRu(workout.reps, "подъём", "подъёма", "подъёмов") +
-                        if (workout.durationSec > 0) " · ${workout.durationSec.asDuration()}" else "",
+                    buildString {
+                        if (showTonnage) {
+                            append(workout.tonnageKg.asTonnage())
+                            append(" · ")
+                        }
+                        append("${workout.reps} ")
+                        append(pluralRu(workout.reps, "подъём", "подъёма", "подъёмов"))
+                        if (workout.durationSec > 0) {
+                            append(" · ")
+                            append(workout.durationSec.asDuration())
+                        }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -409,21 +429,36 @@ private fun WorkoutDetailsDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SectionBadge(section.type)
+                            Column(Modifier.weight(1f)) {
+                                SectionBadge(section.type)
+                                section.sets.firstOrNull()?.exerciseName?.takeIf { it.isNotBlank() }
+                                    ?.let { name ->
+                                        Text(
+                                            name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                            }
                             Text(
                                 buildString {
-                                    append(section.volumeKg.asTonnage())
+                                    var first = true
+                                    if (showTonnage) {
+                                        append(section.volumeKg.asTonnage())
+                                        first = false
+                                    }
                                     if (section.type.multiplierLabel.isNotEmpty()) {
-                                        append(" · ")
+                                        if (!first) append(" · ")
                                         append(section.type.multiplierLabel)
+                                        first = false
                                     }
                                     if (section.durationSec > 0) {
-                                        append(" · ")
+                                        if (!first) append(" · ")
                                         append(section.durationSec.asDuration())
                                     }
                                 },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = sectionColor(section.type)
+                                color = sectionColorFor(section.type)
                             )
                         }
                         Spacer(Modifier.height(4.dp))

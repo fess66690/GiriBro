@@ -4,6 +4,8 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import ru.petproject.giribro.vision.FixationPreset
 import java.time.LocalDate
 
@@ -46,7 +48,17 @@ data class Settings(
     /** Быстрые значения веса/повторов/времени для каждого гиревого упражнения. */
     val quickValues: Map<SectionType, SetQuickValues> = SetQuickValues.defaults,
     /** Названия упражнений ОФП, которые вводил пользователь. */
-    val gppExercises: List<String> = emptyList()
+    val gppExercises: List<String> = emptyList(),
+    /** Где показывать поднятый тоннаж. */
+    val tonnageVisibility: TonnageVisibility = TonnageVisibility.EVERYWHERE,
+    /** Акцентная палитра приложения. */
+    val accentPalette: AccentPalette = AccentPalette.LIME,
+    /** Палитра цветов дисциплин. */
+    val disciplinePalette: DisciplinePalette = DisciplinePalette.CLASSIC,
+    /** Настройка нижнего меню. */
+    val bottomNavConfig: BottomNavConfig = BottomNavConfig.DEFAULT,
+    /** Пользовательские шаблоны упражнений. */
+    val exerciseTemplates: List<ExerciseTemplate> = emptyList()
 )
 
 class SettingsRepository(context: Context) {
@@ -101,7 +113,22 @@ class SettingsRepository(context: Context) {
             runCatching {
                 prefs.getStringSet(KEY_GPP_EXERCISES, emptySet()).orEmpty()
             }.getOrDefault(emptySet()).toList()
-        )
+        ),
+        tonnageVisibility = runCatching {
+            TonnageVisibility.valueOf(
+                prefs.getString(KEY_TONNAGE_VISIBILITY, TonnageVisibility.EVERYWHERE.name)!!
+            )
+        }.getOrDefault(TonnageVisibility.EVERYWHERE),
+        accentPalette = runCatching {
+            AccentPalette.valueOf(prefs.getString(KEY_ACCENT_PALETTE, AccentPalette.LIME.name)!!)
+        }.getOrDefault(AccentPalette.LIME),
+        disciplinePalette = runCatching {
+            DisciplinePalette.valueOf(
+                prefs.getString(KEY_DISCIPLINE_PALETTE, DisciplinePalette.CLASSIC.name)!!
+            )
+        }.getOrDefault(DisciplinePalette.CLASSIC),
+        bottomNavConfig = loadBottomNavConfig(),
+        exerciseTemplates = loadExerciseTemplates()
     )
 
     private fun loadFixationMs(): Int {
@@ -143,6 +170,59 @@ class SettingsRepository(context: Context) {
         values.durationsSec.joinToString(",")
     ).joinToString("|")
 
+    private fun loadBottomNavConfig(): BottomNavConfig {
+        val raw = runCatching { prefs.getString(KEY_BOTTOM_NAV, null) }.getOrNull()
+            ?: return BottomNavConfig.DEFAULT
+        return runCatching {
+            val arr = JSONArray(raw)
+            val items = buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = runCatching {
+                        BottomNavItemId.valueOf(obj.optString("id"))
+                    }.getOrNull() ?: continue
+                    add(BottomNavItemConfig(id = id, visible = obj.optBoolean("visible", true)))
+                }
+            }
+            BottomNavConfig.sanitize(BottomNavConfig(items))
+        }.getOrDefault(BottomNavConfig.DEFAULT)
+    }
+
+    private fun encodeBottomNavConfig(config: BottomNavConfig): String {
+        val arr = JSONArray()
+        config.normalized().items.forEach { item ->
+            arr.put(JSONObject().put("id", item.id.name).put("visible", item.visible))
+        }
+        return arr.toString()
+    }
+
+    private fun loadExerciseTemplates(): List<ExerciseTemplate> {
+        val raw = runCatching { prefs.getString(KEY_EXERCISE_TEMPLATES, null) }.getOrNull()
+            ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val items = buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name", "").trim()
+                    val baseType = runCatching {
+                        SectionType.valueOf(obj.optString("baseType"))
+                    }.getOrNull() ?: continue
+                    if (name.isNotEmpty()) add(ExerciseTemplate(name = name, baseType = baseType))
+                }
+            }
+            ExerciseTemplate.sanitize(items)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeExerciseTemplates(templates: List<ExerciseTemplate>): String {
+        val arr = JSONArray()
+        ExerciseTemplate.sanitize(templates).forEach { t ->
+            arr.put(JSONObject().put("name", t.name).put("baseType", t.baseType.name))
+        }
+        return arr.toString()
+    }
+
     /** Сохраняет быстрые значения для одного упражнения. */
     fun setQuickValues(type: SectionType, values: SetQuickValues) {
         val safe = SetQuickValues.sanitize(values)
@@ -163,6 +243,33 @@ class SettingsRepository(context: Context) {
         val updated = (listOf(value) + current).take(SetQuickValues.MAX_GPP_EXERCISES)
         prefs.edit().putStringSet(KEY_GPP_EXERCISES, updated.toSet()).apply()
         _state.value = _state.value.copy(gppExercises = updated)
+    }
+
+    fun setTonnageVisibility(value: TonnageVisibility) {
+        prefs.edit().putString(KEY_TONNAGE_VISIBILITY, value.name).apply()
+        _state.value = _state.value.copy(tonnageVisibility = value)
+    }
+
+    fun setAccentPalette(value: AccentPalette) {
+        prefs.edit().putString(KEY_ACCENT_PALETTE, value.name).apply()
+        _state.value = _state.value.copy(accentPalette = value)
+    }
+
+    fun setDisciplinePalette(value: DisciplinePalette) {
+        prefs.edit().putString(KEY_DISCIPLINE_PALETTE, value.name).apply()
+        _state.value = _state.value.copy(disciplinePalette = value)
+    }
+
+    fun setBottomNavConfig(config: BottomNavConfig) {
+        val safe = BottomNavConfig.sanitize(config)
+        prefs.edit().putString(KEY_BOTTOM_NAV, encodeBottomNavConfig(safe)).apply()
+        _state.value = _state.value.copy(bottomNavConfig = safe)
+    }
+
+    fun setExerciseTemplates(templates: List<ExerciseTemplate>) {
+        val safe = ExerciseTemplate.sanitize(templates)
+        prefs.edit().putString(KEY_EXERCISE_TEMPLATES, encodeExerciseTemplates(safe)).apply()
+        _state.value = _state.value.copy(exerciseTemplates = safe)
     }
 
     private fun loadProfile(): AthleteProfile {
@@ -303,7 +410,9 @@ class SettingsRepository(context: Context) {
                     settings.quickValues[type] ?: SetQuickValues.forType(type)
                 )
             },
-            gppExercises = SetQuickValues.sanitizeNames(settings.gppExercises)
+            gppExercises = SetQuickValues.sanitizeNames(settings.gppExercises),
+            bottomNavConfig = BottomNavConfig.sanitize(settings.bottomNavConfig),
+            exerciseTemplates = ExerciseTemplate.sanitize(settings.exerciseTemplates)
         )
         val editor = prefs.edit()
             .putString(KEY_THEME, value.themeMode.name)
@@ -316,6 +425,11 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_SHOW_SKELETON, value.showSkeleton)
             .putBoolean(KEY_REP_SOUND, value.repSound)
             .putBoolean(KEY_REP_VIBRATION, value.repVibration)
+            .putString(KEY_TONNAGE_VISIBILITY, value.tonnageVisibility.name)
+            .putString(KEY_ACCENT_PALETTE, value.accentPalette.name)
+            .putString(KEY_DISCIPLINE_PALETTE, value.disciplinePalette.name)
+            .putString(KEY_BOTTOM_NAV, encodeBottomNavConfig(value.bottomNavConfig))
+            .putString(KEY_EXERCISE_TEMPLATES, encodeExerciseTemplates(value.exerciseTemplates))
         QUICK_EXERCISES.forEach { type ->
             val values = value.quickValues.getValue(type)
             editor.putString(KEY_QUICK_PREFIX + type.name, encodeQuickValues(values))
@@ -339,6 +453,11 @@ class SettingsRepository(context: Context) {
         const val KEY_REP_VIBRATION = "rep_vibration"
         const val KEY_QUICK_PREFIX = "quick_set_"
         const val KEY_GPP_EXERCISES = "gpp_exercises"
+        const val KEY_TONNAGE_VISIBILITY = "tonnage_visibility"
+        const val KEY_ACCENT_PALETTE = "accent_palette"
+        const val KEY_DISCIPLINE_PALETTE = "discipline_palette"
+        const val KEY_BOTTOM_NAV = "bottom_nav_config"
+        const val KEY_EXERCISE_TEMPLATES = "exercise_templates"
         val QUICK_EXERCISES = listOf(
             SectionType.JERK,
             SectionType.LONG_CYCLE,

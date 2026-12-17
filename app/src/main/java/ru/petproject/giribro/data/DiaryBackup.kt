@@ -153,6 +153,11 @@ object DiaryBackupJson {
                     .put("gppExercises", JSONArray().apply {
                         settings.gppExercises.forEach { put(it) }
                     })
+                    .put("tonnageVisibility", settings.tonnageVisibility.name)
+                    .put("accentPalette", settings.accentPalette.name)
+                    .put("disciplinePalette", settings.disciplinePalette.name)
+                    .put("bottomNavConfig", encodeBottomNavConfig(settings.bottomNavConfig))
+                    .put("exerciseTemplates", encodeExerciseTemplates(settings.exerciseTemplates))
             )
             .apply {
                 profile?.let { put("profile", encodeProfile(it)) }
@@ -431,8 +436,62 @@ object DiaryBackupJson {
         quickValues = decodeQuickValues(obj.optJSONObject("quickValues")),
         gppExercises = SetQuickValues.sanitizeNames(
             decodeStringArray(obj.optJSONArray("gppExercises"))
-        )
+        ),
+        tonnageVisibility = enumOrDefault(
+            obj.optString("tonnageVisibility", TonnageVisibility.EVERYWHERE.name),
+            TonnageVisibility.EVERYWHERE
+        ),
+        accentPalette = enumOrDefault(
+            obj.optString("accentPalette", AccentPalette.LIME.name),
+            AccentPalette.LIME
+        ),
+        disciplinePalette = enumOrDefault(
+            obj.optString("disciplinePalette", DisciplinePalette.CLASSIC.name),
+            DisciplinePalette.CLASSIC
+        ),
+        bottomNavConfig = decodeBottomNavConfig(obj.optJSONArray("bottomNavConfig")),
+        exerciseTemplates = decodeExerciseTemplates(obj.optJSONArray("exerciseTemplates"))
     )
+
+    private fun encodeBottomNavConfig(config: BottomNavConfig): JSONArray = JSONArray().apply {
+        config.normalized().items.forEach { item ->
+            put(JSONObject().put("id", item.id.name).put("visible", item.visible))
+        }
+    }
+
+    private fun decodeBottomNavConfig(array: JSONArray?): BottomNavConfig {
+        if (array == null) return BottomNavConfig.DEFAULT
+        val items = buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = runCatching { BottomNavItemId.valueOf(obj.optString("id")) }.getOrNull()
+                    ?: continue
+                add(BottomNavItemConfig(id = id, visible = obj.optBoolean("visible", true)))
+            }
+        }
+        return BottomNavConfig.sanitize(BottomNavConfig(items))
+    }
+
+    private fun encodeExerciseTemplates(templates: List<ExerciseTemplate>): JSONArray = JSONArray().apply {
+        ExerciseTemplate.sanitize(templates).forEach { template ->
+            put(JSONObject().put("name", template.name).put("baseType", template.baseType.name))
+        }
+    }
+
+    private fun decodeExerciseTemplates(array: JSONArray?): List<ExerciseTemplate> {
+        if (array == null) return emptyList()
+        val items = buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "").trim()
+                val baseType = runCatching {
+                    SectionType.valueOf(obj.optString("baseType"))
+                }.getOrNull() ?: continue
+                if (name.isNotEmpty()) add(ExerciseTemplate(name = name, baseType = baseType))
+            }
+        }
+        return ExerciseTemplate.sanitize(items)
+    }
 
     private fun encodeQuickValues(values: SetQuickValues): JSONObject = JSONObject()
         .put("weights", JSONArray().apply { values.weights.forEach { put(it) } })

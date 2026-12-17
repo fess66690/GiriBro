@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
+import ru.petproject.giribro.data.DisciplinePalette
 import ru.petproject.giribro.data.SectionType
 import ru.petproject.giribro.data.WorkoutCardContent
 
@@ -39,14 +40,18 @@ object WorkoutCardRenderer {
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val bold = Typeface.create("sans-serif", Typeface.BOLD)
 
-    fun render(content: WorkoutCardContent): Bitmap {
+    fun render(
+        content: WorkoutCardContent,
+        palette: DisciplinePalette = DisciplinePalette.CLASSIC,
+        showTonnage: Boolean = true
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawBackground(canvas)
         drawHeader(canvas, content)
-        drawHero(canvas, content)
+        drawHero(canvas, content, showTonnage)
         drawStats(canvas, content)
-        drawSections(canvas, content)
+        drawSections(canvas, content, palette, showTonnage)
         drawFooter(canvas)
         return bitmap
     }
@@ -119,21 +124,23 @@ object WorkoutCardRenderer {
         )
     }
 
-    private fun drawHero(canvas: Canvas, content: WorkoutCardContent) {
+    private fun drawHero(canvas: Canvas, content: WorkoutCardContent, showTonnage: Boolean) {
         val label = paint(21f, muted, medium)
-        canvas.drawText("ТОННАЖ", MARGIN, 392f, label)
+        val valueText = if (showTonnage) content.tonnageValue else content.reps
+        val unitText = if (showTonnage) content.tonnageUnit else "подъёмов"
+        canvas.drawText(if (showTonnage) "ТОННАЖ" else "ПОДЪЁМЫ", MARGIN, 392f, label)
 
         val value = paint(148f, lime, bold)
-        canvas.drawText(content.tonnageValue, MARGIN, 548f, value)
-        val valueWidth = value.measureText(content.tonnageValue)
+        canvas.drawText(valueText, MARGIN, 548f, value)
+        val valueWidth = value.measureText(valueText)
 
         val unit = paint(38f, lime, medium)
-        canvas.drawText(content.tonnageUnit, MARGIN + valueWidth + 18f, 540f, unit)
+        canvas.drawText(unitText, MARGIN + valueWidth + 18f, 540f, unit)
 
         val hint = paint(22f, muted, regular)
         canvas.drawText(
             "за тренировку",
-            MARGIN + valueWidth + 30f + unit.measureText(content.tonnageUnit),
+            MARGIN + valueWidth + 30f + unit.measureText(unitText),
             540f,
             hint
         )
@@ -157,7 +164,12 @@ object WorkoutCardRenderer {
         canvas.drawLine(MARGIN, 792f, WIDTH - MARGIN, 792f, linePaint())
     }
 
-    private fun drawSections(canvas: Canvas, content: WorkoutCardContent) {
+    private fun drawSections(
+        canvas: Canvas,
+        content: WorkoutCardContent,
+        palette: DisciplinePalette,
+        showTonnage: Boolean
+    ) {
         val label = paint(21f, muted, medium)
         canvas.drawText("УПРАЖНЕНИЯ", MARGIN, 842f, label)
 
@@ -178,7 +190,7 @@ object WorkoutCardRenderer {
         content.sections.forEachIndexed { index, section ->
             val top = SECTION_TOP + index * SECTION_ROW
             val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = sectionColor(section.type)
+                color = sectionColor(section.type, palette)
                 style = Paint.Style.FILL
             }
             canvas.drawRoundRect(
@@ -203,12 +215,14 @@ object WorkoutCardRenderer {
                 top + 64f,
                 sectionDetails
             )
-            canvas.drawText(
-                section.volume,
-                WIDTH - MARGIN,
-                top + 43f,
-                sectionVolume
-            )
+            if (showTonnage) {
+                canvas.drawText(
+                    section.volume,
+                    WIDTH - MARGIN,
+                    top + 43f,
+                    sectionVolume
+                )
+            }
 
             if (index < content.sections.lastIndex) {
                 canvas.drawLine(
@@ -278,13 +292,8 @@ object WorkoutCardRenderer {
             TextUtils.TruncateAt.END
         ).toString()
 
-    private fun sectionColor(type: SectionType): Int = when (type) {
-        SectionType.WARMUP -> 0xFF9CCC65.toInt()
-        SectionType.JERK -> 0xFFD4FF4F.toInt()
-        SectionType.SNATCH -> 0xFFFFC46B.toInt()
-        SectionType.LONG_CYCLE -> 0xFF7FD1FF.toInt()
-        SectionType.SWINGS -> 0xFFFF9E80.toInt()
-        SectionType.GPP -> 0xFFC9A6FF.toInt()
-        SectionType.COOLDOWN -> 0xFF9BB0A0.toInt()
-    }
+    private fun sectionColor(
+        type: SectionType,
+        palette: DisciplinePalette = DisciplinePalette.CLASSIC
+    ): Int = palette.colorOf(type).toInt()
 }

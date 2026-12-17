@@ -113,7 +113,8 @@ fun CameraRepScreen(
     onBack: () -> Unit,
     initialExercise: RepExercise? = null,
     initialCaptureMode: SetCaptureMode = SetCaptureMode.NONE,
-    initialDurationSec: Int = 0
+    initialDurationSec: Int = 0,
+    showTonnage: Boolean = true
 ) {
     val vm: CameraRepViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -320,6 +321,7 @@ fun CameraRepScreen(
                 vm = vm,
                 onBack = onBack,
                 onStart = { vm.start() },
+                showTonnage = showTonnage,
                 videoContent = {
                     if (state.captureMode == SetCaptureMode.RECORD) {
                         Spacer(Modifier.height(8.dp))
@@ -490,6 +492,7 @@ private fun CounterSetupCard(
     vm: CameraRepViewModel,
     onBack: () -> Unit,
     onStart: () -> Unit,
+    showTonnage: Boolean = true,
     videoContent: @Composable () -> Unit
 ) {
     Card(
@@ -709,7 +712,7 @@ private fun CounterSetupCard(
 
             SetupStep(7, "Запуск") {
                 if (state.finished || (!state.running && state.total > 0)) {
-                    ResultSummary(state = state)
+                    ResultSummary(state = state, showTonnage = showTonnage)
                     Spacer(Modifier.height(10.dp))
                 }
                 Button(
@@ -744,7 +747,7 @@ private fun CounterSetupCard(
 }
 
 @Composable
-private fun ResultSummary(state: CameraRepUiState) {
+private fun ResultSummary(state: CameraRepUiState, showTonnage: Boolean = true) {
     val context = LocalContext.current
     Card(
         colors = CardDefaults.cardColors(
@@ -761,7 +764,7 @@ private fun ResultSummary(state: CameraRepUiState) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 SummaryValue("Повторы", state.total.toString())
                 SummaryValue("Время", formatClockPadded(state.elapsedSec))
-                SummaryValue("Объём", state.volumeKg.asTonnage())
+                if (showTonnage) SummaryValue("Объём", state.volumeKg.asTonnage())
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -781,7 +784,7 @@ private fun ResultSummary(state: CameraRepUiState) {
             )
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
-                onClick = { shareResult(context, state) },
+                onClick = { shareResult(context, state, showTonnage) },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -793,13 +796,13 @@ private fun ResultSummary(state: CameraRepUiState) {
 }
 
 /** Текст итога подхода для «Поделиться»: без ссылок и отправки на сервер. */
-private fun shareResult(context: android.content.Context, state: CameraRepUiState) {
+private fun shareResult(context: android.content.Context, state: CameraRepUiState, showTonnage: Boolean = true) {
     val summary = buildString {
         appendLine("GiriBro · ${state.exercise.label}")
         appendLine("Повторы: ${state.total}")
         appendLine("Время: ${formatClockPadded(state.elapsedSec)}")
         appendLine("Темп: ${state.rpm} RPM")
-        appendLine("Объём: ${state.volumeKg.asTonnage()}")
+        if (showTonnage) appendLine("Объём: ${state.volumeKg.asTonnage()}")
         append("Вес: ${state.weightKg} кг")
     }
     val intent = Intent(Intent.ACTION_SEND).apply {

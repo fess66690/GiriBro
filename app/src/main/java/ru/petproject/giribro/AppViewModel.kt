@@ -17,14 +17,18 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.petproject.giribro.backup.BackupOutcome
+import ru.petproject.giribro.data.AccentPalette
 import ru.petproject.giribro.data.AthleteProfile
 import ru.petproject.giribro.data.BackupFormatException
 import ru.petproject.giribro.data.BackupPasswordException
 import ru.petproject.giribro.data.BackupState
 import ru.petproject.giribro.data.BodyMeasurement
 import ru.petproject.giribro.data.BodyMeasurementValidator
+import ru.petproject.giribro.data.BottomNavConfig
 import ru.petproject.giribro.data.DiaryBackup
 import ru.petproject.giribro.data.DiaryBackupJson
+import ru.petproject.giribro.data.DisciplinePalette
+import ru.petproject.giribro.data.ExerciseTemplate
 import ru.petproject.giribro.data.NormAgeGroup
 import ru.petproject.giribro.data.NormGender
 import ru.petproject.giribro.data.SectionType
@@ -32,6 +36,7 @@ import ru.petproject.giribro.data.SetQuickValues
 import ru.petproject.giribro.data.Settings
 import ru.petproject.giribro.data.StatsPeriod
 import ru.petproject.giribro.data.ThemeMode
+import ru.petproject.giribro.data.TonnageVisibility
 import ru.petproject.giribro.data.Workout
 import ru.petproject.giribro.data.WorkoutValidator
 import ru.petproject.giribro.logging.AppLog
@@ -527,6 +532,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun addGppExercise(name: String) {
         updateSetting("Не удалось сохранить упражнение") {
             app.settings.addGppExercise(name)
+        }
+    }
+
+    fun setTonnageVisibility(value: TonnageVisibility) {
+        updateSetting("Не удалось сохранить настройку тоннажа") {
+            app.settings.setTonnageVisibility(value)
+        }
+    }
+
+    fun setAccentPalette(value: AccentPalette) {
+        updateSetting("Не удалось сохранить цветовую палитру") {
+            app.settings.setAccentPalette(value)
+        }
+    }
+
+    fun setDisciplinePalette(value: DisciplinePalette) {
+        updateSetting("Не удалось сохранить цвета дисциплин") {
+            app.settings.setDisciplinePalette(value)
+        }
+    }
+
+    fun setBottomNavConfig(config: BottomNavConfig) {
+        updateSetting("Не удалось сохранить настройки меню") {
+            app.settings.setBottomNavConfig(config)
+        }
+    }
+
+    fun setExerciseTemplates(templates: List<ExerciseTemplate>) {
+        updateSetting("Не удалось сохранить шаблоны упражнений") {
+            app.settings.setExerciseTemplates(templates)
         }
     }
 

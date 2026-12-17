@@ -51,6 +51,7 @@ import ru.petproject.giribro.data.asTonnage
 import ru.petproject.giribro.ui.components.SectionTitle
 import ru.petproject.giribro.ui.components.StatTile
 import ru.petproject.giribro.ui.components.sectionColor
+import ru.petproject.giribro.ui.components.sectionColorFor
 import ru.petproject.giribro.util.bestStreak
 import ru.petproject.giribro.util.pluralRu
 import ru.petproject.giribro.util.ruDayMonth
@@ -172,6 +173,7 @@ fun StatsScreen(vm: AppViewModel) {
     val averageTime = if (scoped.isEmpty()) 0 else totalTime / scoped.size
     val bestEntry = scoped.maxByOrNull { it.second.tonnageKg }
     val streak = bestStreak(scoped.map { it.first.date }, settings.weeklyGoal)
+    val showTonnage = settings.tonnageVisibility.showInStats
 
     val chart = buildChart(period, filtered, today, selectedType)
     val maxBar = chart.values.maxOfOrNull { it } ?: 0.0
@@ -237,12 +239,12 @@ fun StatsScreen(vm: AppViewModel) {
             ) {
                 Column(Modifier.padding(18.dp)) {
                     Text(
-                        "ПОДНЯТО ${period.caption?.uppercase() ?: "ВСЕГО"}",
+                        if (showTonnage) "ПОДНЯТО ${period.caption?.uppercase() ?: "ВСЕГО"}" else "ПОВТОРЫ ${period.caption?.uppercase() ?: "ВСЕГО"}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        totalTonnage.asTonnage(),
+                        if (showTonnage) totalTonnage.asTonnage() else "$totalReps",
                         style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -281,11 +283,13 @@ fun StatsScreen(vm: AppViewModel) {
                 Column(Modifier.padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         SectionTitle(chart.title)
-                        Text(
-                            maxBar.asShortTonnage() + " макс.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (showTonnage) {
+                            Text(
+                                maxBar.asShortTonnage() + " макс.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(
@@ -351,7 +355,7 @@ fun StatsScreen(vm: AppViewModel) {
                         )
                     } else {
                         byType.forEachIndexed { index, stat ->
-                            val color = sectionColor(stat.type)
+                            val color = sectionColorFor(stat.type)
                             val rowExercise = RepExercise.fromSection(stat.type)
                             val rowSelected = rowExercise != null && rowExercise == selectedExercise
                             val rowModifier = if (rowExercise != null) {
@@ -382,11 +386,13 @@ fun StatsScreen(vm: AppViewModel) {
                                         stat.type.label,
                                         style = MaterialTheme.typography.bodyLarge
                                     )
-                                    Text(
-                                        stat.volume.asTonnage(),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = color
-                                    )
+                                    if (showTonnage) {
+                                        Text(
+                                            stat.volume.asTonnage(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = color
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 LinearProgressIndicator(
@@ -424,9 +430,11 @@ fun StatsScreen(vm: AppViewModel) {
                     Spacer(Modifier.height(10.dp))
                     RecordRow(
                         icon = Icons.Outlined.Scale,
-                        title = "Лучшая тренировка",
+                        title = if (showTonnage) "Лучшая тренировка" else "Лучшая тренировка",
                         value = bestEntry?.let {
-                            "${it.second.tonnageKg.asTonnage()} · ${it.first.date.ruDayMonth()}"
+                            val main = if (showTonnage) it.second.tonnageKg.asTonnage()
+                            else "${it.second.reps} ${pluralRu(it.second.reps, "подъём", "подъёма", "подъёмов")}"
+                            "$main · ${it.first.date.ruDayMonth()}"
                         } ?: "—"
                     )
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
@@ -442,8 +450,10 @@ fun StatsScreen(vm: AppViewModel) {
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
                     RecordRow(
                         icon = Icons.Outlined.EmojiEvents,
-                        title = "Средний тоннаж",
-                        value = if (scoped.isEmpty()) "—" else (totalTonnage / scoped.size).asTonnage()
+                        title = if (showTonnage) "Средний тоннаж" else "Средние повторы",
+                        value = if (scoped.isEmpty()) "—"
+                        else if (showTonnage) (totalTonnage / scoped.size).asTonnage()
+                        else "${totalReps / scoped.size} за тренировку"
                     )
                 }
             }

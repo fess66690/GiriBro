@@ -88,6 +88,7 @@ import ru.petproject.giribro.timer.toTimerPlan
 import ru.petproject.giribro.ui.components.FullScreenTimer
 import ru.petproject.giribro.ui.components.SectionBadge
 import ru.petproject.giribro.ui.components.sectionColor
+import ru.petproject.giribro.ui.components.sectionColorFor
 import ru.petproject.giribro.util.formatClock
 import ru.petproject.giribro.util.ruDayMonth
 import ru.petproject.giribro.util.ruWeekday
@@ -106,6 +107,8 @@ fun NewWorkoutScreen(
     defaultWeight: Int,
     quickValues: Map<SectionType, SetQuickValues> = SetQuickValues.defaults,
     gppExercises: List<String> = emptyList(),
+    exerciseTemplates: List<ru.petproject.giribro.data.ExerciseTemplate> = emptyList(),
+    showTonnage: Boolean = true,
     onRememberGppExercise: (String) -> Unit = {},
     initialWorkout: Workout? = null,
     repeat: Boolean = false,
@@ -295,6 +298,7 @@ fun NewWorkoutScreen(
                     type = section.type,
                     sets = section.sets,
                     showRestAfterLastSet = section.key != lastWorkSectionKey,
+                    showTonnage = showTonnage,
                     onAddSet = { setDialog = SetDialogState(section.key) },
                     onEditSet = { index -> setDialog = SetDialogState(section.key, index) },
                     onRemoveSet = { index -> vm.removeSet(section.key, index) },
@@ -311,7 +315,10 @@ fun NewWorkoutScreen(
             }
 
             item {
-                AddSectionCard(onAdd = vm::addSection)
+                AddSectionCard(
+                    templates = exerciseTemplates,
+                    onAdd = { type, name -> vm.addSection(type, name) }
+                )
             }
 
             item {
@@ -345,8 +352,11 @@ fun NewWorkoutScreen(
                     )
                     Text(
                         buildString {
-                            append(draft.tonnageKg.asTonnage())
-                            append(" · ${draft.reps} ")
+                            if (showTonnage) {
+                                append(draft.tonnageKg.asTonnage())
+                                append(" · ")
+                            }
+                            append("${draft.reps} ")
                             append(pluralRu(draft.reps, "подъём", "подъёма", "подъёмов"))
                             if (draft.durationSec > 0) {
                                 append(" · ")
@@ -502,6 +512,8 @@ fun NewWorkoutScreen(
                 confirmLabel = if (dialog.setIndex == null) "Добавить" else "Сохранить",
                 quickValues = quickValues,
                 gppExercises = gppExercises,
+                showTonnage = showTonnage,
+                templateName = section.exerciseName,
                 onRememberGppExercise = onRememberGppExercise,
                 onDismiss = { setDialog = null },
                 onConfirm = { entry ->
@@ -534,6 +546,7 @@ private fun SectionEditor(
     type: SectionType,
     sets: List<SetEntry>,
     showRestAfterLastSet: Boolean,
+    showTonnage: Boolean = true,
     onAddSet: () -> Unit,
     onEditSet: (Int) -> Unit,
     onRemoveSet: (Int) -> Unit,
@@ -541,7 +554,7 @@ private fun SectionEditor(
     onCaptureModeChange: (setIndex: Int, SetCaptureMode) -> Unit,
     onRemoveSection: () -> Unit
 ) {
-    val accent = sectionColor(type)
+    val accent = sectionColorFor(type)
     val volume = sets.sumOf { it.volumeKg } * type.coefficient
     val reps = sets.sumOf { it.reps }
     val duration = sets.sumOf { it.durationSec }
@@ -554,17 +567,24 @@ private fun SectionEditor(
                 SectionBadge(type)
                 Spacer(Modifier.width(8.dp))
                 if (sets.isNotEmpty()) {
-                    Text(
-                        buildString {
+                    val header = buildString {
+                        if (showTonnage) {
                             append(volume.asTonnage())
                             if (type.multiplierLabel.isNotEmpty()) {
                                 append(" · ")
                                 append(type.multiplierLabel)
                             }
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        } else if (type.multiplierLabel.isNotEmpty()) {
+                            append(type.multiplierLabel)
+                        }
+                    }
+                    if (header.isNotEmpty()) {
+                        Text(
+                            header,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onRemoveSection, modifier = Modifier.size(32.dp)) {
@@ -618,11 +638,13 @@ private fun SectionEditor(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.weight(1f))
-                        Text(
-                            (set.volumeKg * type.coefficient).asTonnage(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = accent
-                        )
+                        if (showTonnage) {
+                            Text(
+                                (set.volumeKg * type.coefficient).asTonnage(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = accent
+                            )
+                        }
                         IconButton(
                             onClick = { onEditSet(index) },
                             modifier = Modifier.size(30.dp)
@@ -900,7 +922,10 @@ private fun InlineStepper(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddSectionCard(onAdd: (SectionType) -> Unit) {
+private fun AddSectionCard(
+    templates: List<ru.petproject.giribro.data.ExerciseTemplate> = emptyList(),
+    onAdd: (SectionType, String) -> Unit
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -920,9 +945,30 @@ private fun AddSectionCard(onAdd: (SectionType) -> Unit) {
                 SectionType.ordered.forEach { type ->
                     FilterChip(
                         selected = false,
-                        onClick = { onAdd(type) },
+                        onClick = { onAdd(type, "") },
                         label = { Text(type.label) }
                     )
+                }
+            }
+            if (templates.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Мои шаблоны",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    templates.forEach { template ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onAdd(template.baseType, template.name) },
+                            label = { Text(template.name) }
+                        )
+                    }
                 }
             }
         }
@@ -939,6 +985,8 @@ private fun AddSetDialog(
     confirmLabel: String = "Добавить",
     quickValues: Map<SectionType, SetQuickValues>,
     gppExercises: List<String>,
+    showTonnage: Boolean = true,
+    templateName: String = "",
     onRememberGppExercise: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (SetEntry) -> Unit
@@ -948,8 +996,11 @@ private fun AddSetDialog(
     // из предыдущего, чтобы сохранить привычный ритм ввода.
     val base = initial ?: previousSet
     val baseDuration = base?.durationSec ?: 0
-    var exerciseName by remember(initial) {
-        mutableStateOf(initial?.exerciseName.orEmpty())
+    var exerciseName by remember(initial, templateName) {
+        mutableStateOf(
+            initial?.exerciseName?.takeIf { it.isNotBlank() }
+                ?: if (isGpp) previousSet?.exerciseName.orEmpty() else templateName
+        )
     }
     var weightText by remember(initial, defaultWeight, previousSet) {
         mutableStateOf((base?.weightKg ?: defaultWeight).toString())
@@ -1169,10 +1220,12 @@ private fun AddSetDialog(
                 if (weight != null && reps != null) {
                     Text(
                         buildString {
-                            append("Объём: ")
-                            append((weight.toDouble() * reps * type.coefficient).asTonnage())
+                            if (showTonnage) {
+                                append("Объём: ")
+                                append((weight.toDouble() * reps * type.coefficient).asTonnage())
+                                if (durationSec > 0) append(" · ")
+                            }
                             if (durationSec > 0) {
-                                append(" · ")
                                 append(durationSec.asDuration())
                                 append(" под нагрузкой")
                             }
@@ -1200,7 +1253,7 @@ private fun AddSetDialog(
                             reps ?: 0,
                             durationSec,
                             captureMode = if (isGpp) SetCaptureMode.NONE else captureMode,
-                            exerciseName = if (isGpp) name else ""
+                            exerciseName = name
                         )
                     )
                 },
