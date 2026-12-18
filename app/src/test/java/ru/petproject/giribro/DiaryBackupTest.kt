@@ -7,11 +7,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.petproject.giribro.data.AccentPalette
 import ru.petproject.giribro.data.AthleteProfile
 import ru.petproject.giribro.data.BackupFormatException
 import ru.petproject.giribro.data.BackupPasswordException
 import ru.petproject.giribro.data.BodyMeasurement
+import ru.petproject.giribro.data.BottomNavConfig
+import ru.petproject.giribro.data.BottomNavItemConfig
+import ru.petproject.giribro.data.BottomNavItemId
 import ru.petproject.giribro.data.DiaryBackupJson
+import ru.petproject.giribro.data.DisciplinePalette
+import ru.petproject.giribro.data.ExerciseTemplate
 import ru.petproject.giribro.data.NormAgeGroup
 import ru.petproject.giribro.data.NormGender
 import ru.petproject.giribro.data.Section
@@ -21,6 +27,7 @@ import ru.petproject.giribro.data.SetQuickValues
 import ru.petproject.giribro.data.Settings
 import ru.petproject.giribro.data.StatsPeriod
 import ru.petproject.giribro.data.ThemeMode
+import ru.petproject.giribro.data.TonnageVisibility
 import ru.petproject.giribro.data.Workout
 import ru.petproject.giribro.vision.FixationPreset
 import java.time.LocalDate
@@ -450,5 +457,83 @@ class DiaryBackupTest {
             "giribro-backup-2026-11-09.json",
             DiaryBackupJson.suggestedFileName(LocalDate.of(2026, 11, 9))
         )
+    }
+
+    @Test
+    fun `new settings survive encode and decode`() {
+        val custom = settings.copy(
+            tonnageVisibility = TonnageVisibility.STATS_ONLY,
+            accentPalette = AccentPalette.RED,
+            disciplinePalette = DisciplinePalette.SOFT,
+            bottomNavConfig = BottomNavConfig(
+                items = listOf(
+                    BottomNavItemConfig(BottomNavItemId.DIARY, true),
+                    BottomNavItemConfig(BottomNavItemId.TIMER, true),
+                    BottomNavItemConfig(BottomNavItemId.STATS, true),
+                    BottomNavItemConfig(BottomNavItemId.CAMERA_REP, false),
+                    BottomNavItemConfig(BottomNavItemId.PROFILE, true)
+                )
+            ),
+            exerciseTemplates = listOf(
+                ExerciseTemplate("Толчок кл.", SectionType.JERK),
+                ExerciseTemplate("Рывок АГР", SectionType.SNATCH)
+            )
+        )
+
+        val restored = DiaryBackupJson.decode(
+            DiaryBackupJson.encode(listOf(workout()), custom)
+        ).settings!!
+
+        assertEquals(TonnageVisibility.STATS_ONLY, restored.tonnageVisibility)
+        assertEquals(AccentPalette.RED, restored.accentPalette)
+        assertEquals(DisciplinePalette.SOFT, restored.disciplinePalette)
+        assertEquals(custom.bottomNavConfig.normalized(), restored.bottomNavConfig)
+        assertEquals(custom.exerciseTemplates, restored.exerciseTemplates)
+    }
+
+    @Test
+    fun `old backup without new settings uses defaults`() {
+        val root = JSONObject(DiaryBackupJson.encode(listOf(workout()), settings))
+        val settingsJson = root.getJSONObject("settings")
+        listOf(
+            "tonnageVisibility",
+            "accentPalette",
+            "disciplinePalette",
+            "bottomNavConfig",
+            "exerciseTemplates"
+        ).forEach { settingsJson.remove(it) }
+
+        val restored = DiaryBackupJson.decode(root.toString()).settings!!
+
+        assertEquals(TonnageVisibility.EVERYWHERE, restored.tonnageVisibility)
+        assertEquals(AccentPalette.LIME, restored.accentPalette)
+        assertEquals(DisciplinePalette.CLASSIC, restored.disciplinePalette)
+        assertEquals(BottomNavConfig.DEFAULT, restored.bottomNavConfig)
+        assertTrue(restored.exerciseTemplates.isEmpty())
+    }
+
+    @Test
+    fun `unknown new settings fall back to defaults`() {
+        val root = JSONObject(DiaryBackupJson.encode(emptyList(), settings))
+        val settingsJson = root.getJSONObject("settings")
+        settingsJson.put("tonnageVisibility", "UNKNOWN")
+        settingsJson.put("accentPalette", "UNKNOWN")
+        settingsJson.put("disciplinePalette", "UNKNOWN")
+        settingsJson.put(
+            "bottomNavConfig",
+            JSONArray().put(JSONObject().put("id", "UNKNOWN").put("visible", true))
+        )
+        settingsJson.put(
+            "exerciseTemplates",
+            JSONArray().put(JSONObject().put("name", "Тест").put("baseType", "UNKNOWN"))
+        )
+
+        val restored = DiaryBackupJson.decode(root.toString()).settings!!
+
+        assertEquals(TonnageVisibility.EVERYWHERE, restored.tonnageVisibility)
+        assertEquals(AccentPalette.LIME, restored.accentPalette)
+        assertEquals(DisciplinePalette.CLASSIC, restored.disciplinePalette)
+        assertEquals(BottomNavConfig.DEFAULT, restored.bottomNavConfig)
+        assertTrue(restored.exerciseTemplates.isEmpty())
     }
 }
